@@ -55,20 +55,18 @@ const row = (label: string, value: string) =>
 export const sendMail = async (to: string, subject: string, html: string) => {
     if (!transporter) return;
     try {
-        await transporter.sendMail({ from: from(), to, subject, html });
+        const info = await transporter.sendMail({ from: from(), to, subject, html });
+        console.log(`[mail] sent -> ${to} | ${subject} | ${info.response}`);
     } catch (err) {
         console.error('[mail] gửi thất bại:', (err as Error).message, '->', to, subject);
     }
 };
 
-/** Vé sau khi thanh toán thành công — mã vé + QR check-in + thông tin suất */
-export const sendTicketEmail = (b: TicketMailData) => {
+/** HTML của mail vé — export để preview/test */
+export const ticketEmailHtml = (b: TicketMailData) => {
     const s = b.showtime;
     const qr = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(b.id)}`;
-    return sendMail(
-        b.customerEmail,
-        `Vé xem phim ${b.id} — ${s.movie.title}`,
-        shell(
+    return shell(
             `Đặt vé thành công 🎬`,
             `<p style="margin:0 0 16px;color:#b8bac6;font-size:14px;">Chào <b style="color:#fff;">${b.customerName}</b>, thanh toán đã được xác nhận. Đưa mã vé hoặc QR dưới đây cho nhân viên soát vé.</p>
              <div style="text-align:center;background:#0b0b0e;border:1px dashed #3a3a45;border-radius:12px;padding:18px;margin-bottom:18px;">
@@ -84,9 +82,12 @@ export const sendTicketEmail = (b: TicketMailData) => {
                ${row('Ghế', b.seats.map((x) => x.seatId).join(', '))}
                ${row('Tổng tiền', `<b style="color:#e50914;">${vnd(b.total)}</b>`)}
              </table>`,
-        ),
     );
 };
+
+/** Vé sau khi thanh toán thành công — mã vé + QR check-in + thông tin suất */
+export const sendTicketEmail = (b: TicketMailData) =>
+    sendMail(b.customerEmail, `Vé xem phim ${b.id} — ${b.showtime.movie.title}`, ticketEmailHtml(b));
 
 /** Kết quả yêu cầu hoàn vé */
 export const sendRefundEmail = (b: TicketMailData, approved: boolean) =>
