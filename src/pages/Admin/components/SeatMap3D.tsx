@@ -16,10 +16,14 @@ interface SeatMap3DProps {
     seats: SeatTier[][];
     /** Click lên ghế trong 3D — gọi với (row, col) */
     onPaint?: (row: number, col: number) => void;
+    /** Dòng to trên màn hình chiếu (vd: "Phòng 1 · IMAX") */
+    title?: string;
+    /** Dòng nhỏ dưới title (vd: tên rạp) */
+    subtitle?: string;
 }
 
 /** Sơ đồ rạp 3D bằng three.js — ghế là mesh (đệm + thành tựa), màn hình phát sáng, click/hover raycast */
-const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint }) => {
+const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint, title, subtitle }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     // Giữ instanced mesh + map instanceId -> ô ghế để đổi màu không cần rebuild scene
     const instRef = useRef<THREE.InstancedMesh | null>(null);
@@ -56,6 +60,9 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint }) => {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.08;
+        controls.rotateSpeed = 0.4;
+        controls.zoomSpeed = 0.75;
+        controls.panSpeed = 0.6;
         controls.maxPolarAngle = Math.PI / 2.1;
         controls.minDistance = 6;
         controls.maxDistance = 45;
@@ -88,14 +95,41 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint }) => {
         const screenW = Math.max(12, maxCols * 1.05);
         const screenZ = -3.4;
 
+        // ---------- Màn hình: canvas texture có nội dung ----------
+        const screenCv = document.createElement('canvas');
+        screenCv.width = 1024;
+        screenCv.height = 440;
+        const sctx = screenCv.getContext('2d')!;
+        const bg = sctx.createLinearGradient(0, 0, 0, 440);
+        bg.addColorStop(0, '#1c2438');
+        bg.addColorStop(0.55, '#111623');
+        bg.addColorStop(1, '#0a0d14');
+        sctx.fillStyle = bg;
+        sctx.fillRect(0, 0, 1024, 440);
+        const halo = sctx.createRadialGradient(512, 200, 40, 512, 200, 440);
+        halo.addColorStop(0, 'rgba(170,190,240,0.25)');
+        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        sctx.fillStyle = halo;
+        sctx.fillRect(0, 0, 1024, 440);
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'middle';
+        sctx.font = '700 112px system-ui, sans-serif';
+        sctx.fillStyle = '#f2f5fc';
+        sctx.fillText('theMovies', 512, 160);
+        sctx.font = '600 40px system-ui, sans-serif';
+        sctx.fillStyle = '#aeb6cc';
+        sctx.fillText(title ?? '', 512, 268);
+        sctx.font = '400 30px system-ui, sans-serif';
+        sctx.fillStyle = '#6d7590';
+        sctx.fillText(subtitle ?? '', 512, 330);
+        sctx.fillStyle = '#e50914';
+        sctx.fillRect(512 - 130, 376, 260, 5);
+        const screenTex = new THREE.CanvasTexture(screenCv);
+        screenTex.colorSpace = THREE.SRGBColorSpace;
+
         const screen = new THREE.Mesh(
             new THREE.PlaneGeometry(screenW, screenW * 0.42),
-            new THREE.MeshStandardMaterial({
-                color: 0xdfe4f0,
-                emissive: 0xbfc8e8,
-                emissiveIntensity: 0.55,
-                roughness: 0.4,
-            }),
+            new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }),
         );
         screen.position.set(0, screenW * 0.21 + 0.6, screenZ);
         scene.add(screen);
@@ -257,6 +291,7 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint }) => {
             controls.dispose();
             inst.dispose();
             seatGeo.dispose();
+            screenTex.dispose();
             cushion.dispose();
             backrest.dispose();
             seatMat.dispose();

@@ -300,7 +300,12 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                                     </div>
                                 }
                             >
-                                <SeatMap3D seats={seats} onPaint={(r, c) => paintCell(r, c)} />
+                                <SeatMap3D
+                                    seats={seats}
+                                    onPaint={(r, c) => paintCell(r, c)}
+                                    title={`${roomName} · ${roomFormat}`}
+                                    subtitle={cinemaName}
+                                />
                             </Suspense>
                             <p className="mt-3 text-xs text-gray-500">
                                 Kéo chuột để xoay · cuộn để zoom ·{' '}
