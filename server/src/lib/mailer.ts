@@ -12,7 +12,7 @@ export interface TicketMailData {
     showtime: {
         date: Date;
         time: string;
-        movie: { title: string };
+        movie: { title: string; poster: string | null; duration: number; rating: number };
         room: { name: string; format: string; cinema: { name: string; address: string | null } };
     };
 }
@@ -65,23 +65,49 @@ export const sendMail = async (to: string, subject: string, html: string) => {
 /** HTML của mail vé — export để preview/test */
 export const ticketEmailHtml = (b: TicketMailData) => {
     const s = b.showtime;
-    const qr = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(b.id)}`;
+    const m = s.movie;
+    const qr = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(b.id)}`;
+    const label = (t: string) =>
+        `<div style="font-size:10px;letter-spacing:1.5px;color:#6d7590;font-weight:700;margin-bottom:4px;">${t}</div>`;
+    const seatChips = b.seats
+        .map(
+            (x) =>
+                `<span style="display:inline-block;background:#e50914;color:#fff;font-weight:700;font-size:14px;letter-spacing:1px;padding:7px 16px;border-radius:8px;margin:0 6px 6px 0;">${x.seatId}</span>`,
+        )
+        .join('');
+    const badges = [s.room.format, `${m.duration} phút`, `&#9733; ${m.rating.toFixed(1)}`]
+        .map(
+            (t) =>
+                `<span style="display:inline-block;border:1px solid #3a3a45;color:#aeb3c4;font-size:11px;font-weight:600;letter-spacing:0.5px;padding:4px 10px;border-radius:999px;margin:0 6px 6px 0;">${t}</span>`,
+        )
+        .join('');
     return shell(
-            `Đặt vé thành công 🎬`,
-            `<p style="margin:0 0 16px;color:#b8bac6;font-size:14px;">Chào <b style="color:#fff;">${b.customerName}</b>, thanh toán đã được xác nhận. Đưa mã vé hoặc QR dưới đây cho nhân viên soát vé.</p>
-             <div style="text-align:center;background:#0b0b0e;border:1px dashed #3a3a45;border-radius:12px;padding:18px;margin-bottom:18px;">
-               <div style="font-size:26px;font-weight:800;letter-spacing:2px;color:#e50914;">${b.id}</div>
-               <img src="${qr}" width="150" height="150" style="margin-top:12px;border-radius:8px;" alt="QR check-in"/>
-             </div>
-             <table style="width:100%;border-collapse:collapse;">
-               ${row('Phim', `<b>${s.movie.title}</b>`)}
-               ${row('Định dạng', s.room.format)}
-               ${row('Rạp / Phòng', `${s.room.cinema.name} — ${s.room.name}`)}
-               ${row('Ngày chiếu', fmtDate(s.date))}
-               ${row('Giờ chiếu', s.time)}
-               ${row('Ghế', b.seats.map((x) => x.seatId).join(', '))}
-               ${row('Tổng tiền', `<b style="color:#e50914;">${vnd(b.total)}</b>`)}
-             </table>`,
+        'Đặt vé thành công',
+        `<p style="margin:0 0 18px;color:#b8bac6;font-size:14px;">Chào <b style="color:#fff;">${b.customerName}</b>, thanh toán đã được xác nhận. Vé của bạn ở bên dưới.</p>
+         <table style="width:100%;border-collapse:collapse;"><tr>
+           <td style="width:88px;vertical-align:top;">
+             ${m.poster ? `<img src="${m.poster}" width="88" style="border-radius:10px;display:block;" alt=""/>` : ''}
+           </td>
+           <td style="vertical-align:top;padding-left:16px;">
+             ${label('E-TICKET &middot; PHIM')}
+             <div style="font-size:19px;font-weight:800;color:#fff;line-height:1.3;margin-bottom:10px;">${m.title}</div>
+             <div>${badges}</div>
+           </td>
+         </tr></table>
+         <div style="border-top:1px solid #2a2a33;margin:18px 0;"></div>
+         <table style="width:100%;border-collapse:collapse;"><tr>
+           <td>${label('NGÀY CHIẾU')}<div style="font-size:16px;font-weight:700;color:#fff;">${fmtDate(s.date)}</div></td>
+           <td align="right">${label('GIỜ CHIẾU')}<div style="font-size:28px;font-weight:800;color:#e50914;">${s.time}</div></td>
+         </tr></table>
+         <div style="margin-top:14px;">${label('RẠP / PHÒNG')}<div style="font-size:15px;color:#fff;font-weight:600;">${s.room.cinema.name} — ${s.room.name}</div></div>
+         <div style="margin-top:14px;">${label('GHẾ')}<div>${seatChips}</div></div>
+         <div style="border-top:2px dashed #3a3a45;margin:20px -28px 0;"></div>
+         <div style="background:#f4f5f9;border-radius:0 0 12px 12px;margin:0 -28px -28px;padding:24px 20px;text-align:center;">
+           <img src="${qr}" width="170" height="170" style="display:block;margin:0 auto;border-radius:6px;" alt="QR check-in"/>
+           <div style="font-size:22px;font-weight:800;letter-spacing:2px;color:#12121a;margin-top:12px;">${b.id}</div>
+           <div style="font-size:12px;color:#6b6e7d;margin-top:4px;">Đưa mã vé hoặc QR cho nhân viên soát tại rạp</div>
+           <div style="margin-top:14px;"><span style="display:inline-block;background:#16a34a;color:#fff;font-size:12px;font-weight:700;letter-spacing:0.5px;padding:7px 16px;border-radius:999px;">&#10003; ĐÃ THANH TOÁN &middot; ${vnd(b.total)}</span></div>
+         </div>`,
     );
 };
 
