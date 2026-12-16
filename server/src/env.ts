@@ -6,4 +6,13 @@ export const env = {
     port: Number(process.env.PORT ?? 4000),
     clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
     sepayWebhookKey: process.env.SEPAY_WEBHOOK_KEY ?? '',
+    mail: {
+        host: process.env.MAIL_HOST ?? '',
+        port: Number(process.env.MAIL_PORT ?? 465),
+        username: process.env.MAIL_USERNAME ?? '',
+        password: process.env.MAIL_PASSWORD ?? '',
+        encryption: (process.env.MAIL_ENCRYPTION ?? 'ssl').toLowerCase(),
+        fromAddress: process.env.MAIL_FROM_ADDRESS ?? '',
+        fromName: process.env.MAIL_FROM_NAME ?? 'theMovies',
+    },
 };

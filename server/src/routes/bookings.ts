@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { sendRefundEmail, sendTicketEmail } from '../lib/mailer.js';
 import { authenticate, optionalAuth, requireAdmin } from '../middleware/auth.js';
 
 export const bookingsRouter = Router();
@@ -138,13 +139,13 @@ bookingsRouter.post('/:id/resolve-refund', authenticate, requireAdmin, async (re
         res.status(409).json({ error: 'Vé không ở trạng thái chờ hoàn.' });
         return;
     }
-    res.json(
-        await prisma.booking.update({
-            where: { id: booking.id },
-            data: { status: approve ? 'Đã hoàn tiền' : 'Từ chối hoàn' },
-            include: bookingInclude,
-        }),
-    );
+    const updated = await prisma.booking.update({
+        where: { id: booking.id },
+        data: { status: approve ? 'Đã hoàn tiền' : 'Từ chối hoàn' },
+        include: bookingInclude,
+    });
+    void sendRefundEmail(updated, approve);
+    res.json(updated);
 });
 
 // PATCH /api/bookings/:id/status — admin đổi trạng thái (xác nhận thanh toán / hủy)
@@ -175,6 +176,7 @@ bookingsRouter.patch('/:id/status', authenticate, requireAdmin, async (req, res)
             },
             update: {},
         });
+        void sendTicketEmail(booking);
     }
     res.json(booking);
 });
