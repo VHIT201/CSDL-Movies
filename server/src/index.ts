@@ -25,7 +25,8 @@ app.use('/api/payments', paymentsRouter);
 // 404 cho API
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
-// Error handler cuối cùng
+// Error handler cuối cùng — Express bắt buộc đủ 4 tham số để nhận dạng error middleware
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);
     res.status(500).json({ error: 'Lỗi máy chủ nội bộ' });

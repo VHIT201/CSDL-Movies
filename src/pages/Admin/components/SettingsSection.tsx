@@ -29,11 +29,15 @@ const SettingsSection: React.FC = () => {
     const update = (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
         setForm((current) => ({ ...current, [field]: e.target.value }));
 
-    const handleSave = (e: React.FormEvent) => {
+    const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
-        setSepay({ ...form, accountNo: form.accountNo.replace(/\s/g, '') });
-        setSaved(true);
-        window.setTimeout(() => setSaved(false), 2500);
+        try {
+            await setSepay({ ...form, accountNo: form.accountNo.replace(/\s/g, '') });
+            setSaved(true);
+            window.setTimeout(() => setSaved(false), 2500);
+        } catch {
+            setSaved(false);
+        }
     };
 
     return (

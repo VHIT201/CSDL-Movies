@@ -1,10 +1,9 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { api } from '@/network/api';
 
 /**
- * Cấu hình tài khoản nhận tiền SePay (VietQR).
- * Admin cập nhật tại /admin → mục Cài đặt. Dữ liệu demo lưu localStorage —
- * khi nối backend thật sẽ nằm phía server cùng webhook SePay.
+ * Cấu hình tài khoản nhận tiền SePay (VietQR) — lưu trong Postgres qua API.
+ * Admin cập nhật tại /admin → mục Cài đặt.
  */
 export interface SepayConfig {
     /** Mã BIN ngân hàng theo danh sách VietQR (vd MB=970422, VCB=970436, ACB=970416) */
@@ -17,7 +16,9 @@ export interface SepayConfig {
 
 interface PaymentStore {
     sepay: SepayConfig;
-    setSepay: (config: SepayConfig) => void;
+    loaded: boolean;
+    fetchSepay: () => Promise<void>;
+    setSepay: (config: SepayConfig) => Promise<void>;
 }
 
 const DEFAULT_SEPAY: SepayConfig = {
@@ -27,15 +28,27 @@ const DEFAULT_SEPAY: SepayConfig = {
     enabled: true,
 };
 
-export const usePaymentStore = create<PaymentStore>()(
-    persist(
-        (set) => ({
-            sepay: DEFAULT_SEPAY,
-            setSepay: (config) => set({ sepay: config }),
-        }),
-        { name: 'payment-storage' },
-    ),
-);
+export const usePaymentStore = create<PaymentStore>()((set) => ({
+    sepay: DEFAULT_SEPAY,
+    loaded: false,
+
+    fetchSepay: async () => {
+        try {
+            const data = await api<SepayConfig>('/payments/sepay-config');
+            set({ sepay: { ...DEFAULT_SEPAY, ...data }, loaded: true });
+        } catch (err) {
+            console.error('Không tải được cấu hình SePay:', err);
+        }
+    },
+
+    setSepay: async (config) => {
+        const saved = await api<SepayConfig>('/payments/sepay-config', {
+            method: 'PUT',
+            body: config,
+        });
+        set({ sepay: { ...DEFAULT_SEPAY, ...saved } });
+    },
+}));
 
 /** URL ảnh QR VietQR hiển thị cho khách quét chuyển khoản */
 export const buildVietQrUrl = (sepay: SepayConfig, amount: number, content: string) =>

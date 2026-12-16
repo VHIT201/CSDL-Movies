@@ -82,7 +82,7 @@ const CheckoutPage: React.FC = () => {
         setError('');
     };
 
-    const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
 
         if (!customer.name.trim() || !customer.email.trim() || !customer.phone.trim()) {
@@ -96,7 +96,7 @@ const CheckoutPage: React.FC = () => {
         }
 
         try {
-            const booking = createBooking(
+            const booking = await createBooking(
                 {
                     name: customer.name.trim(),
                     email: customer.email.trim(),

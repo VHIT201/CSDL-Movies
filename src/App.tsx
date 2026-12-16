@@ -1,7 +1,11 @@
 //Core
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useAuthStore } from './store/authStore';
+import { useCinemaStore } from './store/cinemaStore';
+import { useMovieStore } from './store/movieStore';
+import { useBookingStore } from './store/bookingStore';
+import { usePaymentStore } from './store/paymentStore';
 
 // CSS
 import './App.css';
@@ -44,6 +48,20 @@ const AdminRoute: React.FC = () => {
 };
 
 function App() {
+    const userId = useAuthStore((s) => s.currentUser?.id);
+
+    // Nạp dữ liệu từ backend khi app khởi động
+    useEffect(() => {
+        void useCinemaStore.getState().fetchCinemas().catch(console.error);
+        void useMovieStore.getState().fetchMovies().catch(console.error);
+        void usePaymentStore.getState().fetchSepay();
+    }, []);
+
+    // Nạp vé theo vai trò khi đăng nhập/đăng xuất
+    useEffect(() => {
+        void useBookingStore.getState().refreshBookings();
+    }, [userId]);
+
     return (
         <div className="app-container bg-black">
             <Router>

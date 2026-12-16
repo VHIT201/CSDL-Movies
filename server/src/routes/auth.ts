@@ -8,11 +8,12 @@ export const authRouter = Router();
 
 const credentialsSchema = z.object({
     email: z.string().email('Email không hợp lệ'),
-    password: z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự'),
+    password: z.string().min(1, 'Vui lòng nhập mật khẩu'),
 });
 
 const registerSchema = credentialsSchema.extend({
     name: z.string().min(1, 'Vui lòng nhập họ tên'),
+    password: z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự'),
 });
 
 const toPublicUser = (user: { id: string; name: string; email: string; role: 'USER' | 'ADMIN' }) => ({

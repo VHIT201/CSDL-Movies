@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { SeatPriceTier } from './cinemaStore';
+import { api } from '@/network/api';
+import { useAuthStore } from './authStore';
 
 export interface BookingShowtime {
     cinemaId: string;
@@ -51,6 +53,63 @@ export interface Booking {
     checkedInAt?: string;
 }
 
+// Shape trả về từ API bookings
+interface ApiBooking {
+    id: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    paymentMethod: PaymentMethod;
+    total: number;
+    status: BookingStatus;
+    createdAt: string;
+    checkedInAt?: string | null;
+    seats: { seatId: string; tier: SeatPriceTier; price: number }[];
+    showtime: {
+        id: string;
+        date: string;
+        time: string;
+        movie: { title: string };
+        room: {
+            id: string;
+            name: string;
+            format: BookingShowtime['roomFormat'];
+            cinema: { id: string; name: string; address: string };
+        };
+    };
+}
+
+const mapBooking = (b: ApiBooking): Booking => ({
+    id: b.id,
+    showtime: {
+        cinemaId: b.showtime.room.cinema.id,
+        cinemaName: b.showtime.room.cinema.name,
+        cinemaAddress: b.showtime.room.cinema.address,
+        roomId: b.showtime.room.id,
+        roomName: b.showtime.room.name,
+        roomFormat: b.showtime.room.format,
+        showtimeId: b.showtime.id,
+        movie: b.showtime.movie.title,
+        date: b.showtime.date?.slice(0, 10),
+        time: b.showtime.time,
+    },
+    seats: b.seats.map((s) => ({ id: s.seatId, tier: s.tier, price: s.price })),
+    customer: { name: b.customerName, email: b.customerEmail, phone: b.customerPhone },
+    paymentMethod: b.paymentMethod,
+    total: b.total,
+    status: b.status,
+    createdAt: b.createdAt,
+    checkedInAt: b.checkedInAt ?? undefined,
+});
+
+const upsert = (list: Booking[], booking: Booking) => {
+    const index = list.findIndex((item) => item.id === booking.id);
+    if (index === -1) return [booking, ...list];
+    const next = [...list];
+    next[index] = booking;
+    return next;
+};
+
 interface BookingStore {
     selectedShowtime: BookingShowtime | null;
     selectedSeats: BookingSeat[];
@@ -58,15 +117,17 @@ interface BookingStore {
     selectShowtime: (showtime: BookingShowtime) => void;
     toggleSeat: (seat: BookingSeat) => void;
     clearSelection: () => void;
-    createBooking: (customer: CustomerInfo, paymentMethod: PaymentMethod) => Booking;
-    /** Đổi trạng thái vé — dùng cho admin xác nhận thanh toán / hủy vé */
-    setBookingStatus: (bookingId: string, status: BookingStatus) => void;
-    /** User gửi yêu cầu hoàn vé — chỉ áp dụng cho đơn đã thanh toán */
-    requestRefund: (bookingId: string) => void;
-    /** Admin duyệt hoặc từ chối yêu cầu hoàn vé */
-    resolveRefund: (bookingId: string, approve: boolean) => void;
-    /** Admin soát vé tại rạp — ghi nhận thời điểm vào cửa */
-    checkInBooking: (bookingId: string) => void;
+    /** Admin: tất cả đơn — user: đơn của mình — guest: giữ local */
+    refreshBookings: () => Promise<void>;
+    createBooking: (customer: CustomerInfo, paymentMethod: PaymentMethod) => Promise<Booking>;
+    /** Admin: đổi trạng thái vé (xác nhận thanh toán / hủy) */
+    setBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+    /** User gửi yêu cầu hoàn vé */
+    requestRefund: (bookingId: string) => Promise<void>;
+    /** Admin duyệt hoặc từ chối hoàn vé */
+    resolveRefund: (bookingId: string, approve: boolean) => Promise<void>;
+    /** Admin soát vé tại rạp */
+    checkInBooking: (bookingId: string) => Promise<void>;
 }
 
 export const useBookingStore = create<BookingStore>()(
@@ -95,69 +156,92 @@ export const useBookingStore = create<BookingStore>()(
 
             clearSelection: () => set({ selectedShowtime: null, selectedSeats: [] }),
 
-            createBooking: (customer, paymentMethod) => {
+            refreshBookings: async () => {
+                const user = useAuthStore.getState().currentUser;
+                if (!user) return; // guest: giữ bookings local trong session
+                try {
+                    const data = await api<ApiBooking[]>(
+                        user.role === 'admin' ? '/bookings' : '/bookings/mine',
+                    );
+                    const serverBookings = data.map(mapBooking);
+                    set((state) => {
+                        // Merge: server thắng — giữ lại booking local chưa có trên server (guest đặt chưa login)
+                        const serverIds = new Set(serverBookings.map((b) => b.id));
+                        const localOnly = state.bookings.filter((b) => !serverIds.has(b.id));
+                        return { bookings: [...serverBookings, ...localOnly] };
+                    });
+                } catch (err) {
+                    console.error('Không tải được danh sách vé:', err);
+                }
+            },
+
+            createBooking: async (customer, paymentMethod) => {
                 const { selectedShowtime, selectedSeats } = get();
                 if (!selectedShowtime || selectedSeats.length === 0) {
                     throw new Error('Vui lòng chọn suất chiếu và ghế trước khi thanh toán.');
                 }
 
-                const booking: Booking = {
-                    id: `BK-${Date.now().toString(36).toUpperCase()}`,
-                    showtime: selectedShowtime,
-                    seats: selectedSeats,
-                    customer,
-                    paymentMethod,
-                    total: selectedSeats.reduce((sum, seat) => sum + seat.price, 0),
-                    status:
-                        paymentMethod === 'cash' || paymentMethod === 'sepay'
-                            ? 'Chờ thanh toán'
-                            : 'Đã thanh toán',
-                    createdAt: new Date().toISOString(),
-                };
+                const created = await api<ApiBooking>('/bookings', {
+                    method: 'POST',
+                    body: {
+                        showtimeId: selectedShowtime.showtimeId,
+                        seats: selectedSeats.map((s) => ({ seatId: s.id, tier: s.tier, price: s.price })),
+                        customer,
+                        paymentMethod,
+                    },
+                });
 
+                const booking = mapBooking(created);
                 set((state) => ({
                     bookings: [booking, ...state.bookings],
                     selectedShowtime: null,
                     selectedSeats: [],
                 }));
-
                 return booking;
             },
 
-            setBookingStatus: (bookingId, status) =>
-                set((state) => ({
-                    bookings: state.bookings.map((booking) =>
-                        booking.id === bookingId ? { ...booking, status } : booking,
-                    ),
-                })),
+            setBookingStatus: async (bookingId, status) => {
+                try {
+                    const updated = await api<ApiBooking>(`/bookings/${bookingId}/status`, {
+                        method: 'PATCH',
+                        body: { status },
+                    });
+                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
+                } catch (err) {
+                    console.error('Không đổi được trạng thái vé:', err);
+                }
+            },
 
-            requestRefund: (bookingId) =>
-                set((state) => ({
-                    bookings: state.bookings.map((booking) =>
-                        booking.id === bookingId && booking.status === 'Đã thanh toán'
-                            ? { ...booking, status: 'Chờ hoàn vé' as const }
-                            : booking,
-                    ),
-                })),
+            requestRefund: async (bookingId) => {
+                try {
+                    const updated = await api<ApiBooking>(`/bookings/${bookingId}/refund`, { method: 'POST' });
+                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
+                } catch (err) {
+                    console.error('Không gửi được yêu cầu hoàn vé:', err);
+                }
+            },
 
-            resolveRefund: (bookingId, approve) =>
-                set((state) => ({
-                    bookings: state.bookings.map((booking) =>
-                        booking.id === bookingId && booking.status === 'Chờ hoàn vé'
-                            ? { ...booking, status: approve ? ('Đã hoàn tiền' as const) : ('Từ chối hoàn' as const) }
-                            : booking,
-                    ),
-                })),
+            resolveRefund: async (bookingId, approve) => {
+                try {
+                    const updated = await api<ApiBooking>(`/bookings/${bookingId}/resolve-refund`, {
+                        method: 'POST',
+                        body: { approve },
+                    });
+                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
+                } catch (err) {
+                    console.error('Không xử lý được yêu cầu hoàn vé:', err);
+                }
+            },
 
-            checkInBooking: (bookingId) =>
-                set((state) => ({
-                    bookings: state.bookings.map((booking) =>
-                        booking.id === bookingId
-                            ? { ...booking, checkedInAt: new Date().toISOString() }
-                            : booking,
-                    ),
-                })),
+            checkInBooking: async (bookingId) => {
+                try {
+                    const updated = await api<ApiBooking>(`/bookings/${bookingId}/checkin`, { method: 'POST' });
+                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
+                } catch (err) {
+                    console.error('Không soát được vé:', err);
+                }
+            },
         }),
-        { name: 'booking-storage' },
+        { name: 'booking-storage-v2' },
     ),
 );

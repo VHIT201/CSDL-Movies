@@ -11,14 +11,13 @@ function Authenticate() {
     const [signUpEmail, setSignUpEmail] = useState('');
     const [signUpPassword, setSignUpPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
-    const [success, setSuccess] = useState<string | null>(null);
     const navigate = useNavigate();
     const signInAction = useAuthStore((s) => s.signIn);
     const signUpAction = useAuthStore((s) => s.signUp);
 
-    const handleSignIn = (e: React.FormEvent<HTMLFormElement>) => {
+    const handleSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        const user = signInAction(email, password);
+        const user = await signInAction(email, password);
         if (!user) {
             setError('Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.');
             return;
@@ -27,19 +26,15 @@ function Authenticate() {
         navigate(user.role === 'admin' ? '/admin' : '/home');
     };
 
-    const handleSignUp = (e: React.FormEvent<HTMLFormElement>) => {
+    const handleSignUp = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        const result = signUpAction(signUpName, signUpEmail, signUpPassword);
+        const result = await signUpAction(signUpName, signUpEmail, signUpPassword);
         if (result) {
             setError(result);
-            setSuccess(null);
             return;
         }
         setError(null);
-        setSuccess('Tạo tài khoản thành công! Bạn có thể đăng nhập ngay.');
-        setSignUpName('');
-        setSignUpEmail('');
-        setSignUpPassword('');
+        navigate('/home');
     };
 
     return (
@@ -61,7 +56,6 @@ function Authenticate() {
                             <Components.Title>Create Account</Components.Title>
                             <Components.Subtitle>Join theMovies and start watching</Components.Subtitle>
                             {error && !signIn && <Components.ErrorText>{error}</Components.ErrorText>}
-                            {success && !signIn && <Components.SuccessText>{success}</Components.SuccessText>}
                             <Components.Input
                                 type="text"
                                 placeholder="Name"

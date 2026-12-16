@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Armchair, ScreenShare, Ticket } from 'lucide-react';
 import { useCinemaStore } from '@/store/cinemaStore';
 import { useBookingStore } from '@/store/bookingStore';
+import { api } from '@/network/api';
 import type { SeatTier } from '@/utils/seatLayout';
 import {
     buildDefaultLayout,
@@ -38,7 +39,6 @@ const SeatSelectionPage: React.FC = () => {
     const cinemas = useCinemaStore((state) => state.cinemas);
     const defaultPrices = useCinemaStore((state) => state.defaultPrices);
     const formatSurcharge = useCinemaStore((state) => state.formatSurcharge);
-    const bookings = useBookingStore((state) => state.bookings);
     const selectedShowtime = useBookingStore((state) => state.selectedShowtime);
     const selectedSeats = useBookingStore((state) => state.selectedSeats);
     const selectShowtime = useBookingStore((state) => state.selectShowtime);
@@ -77,19 +77,21 @@ const SeatSelectionPage: React.FC = () => {
         [defaultPrices, formatSurcharge, room],
     );
 
+    // Ghế đã bán lấy từ backend — cộng thêm ghế seed trang trí
+    const [soldSeatIds, setSoldSeatIds] = useState<string[]>([]);
+    useEffect(() => {
+        if (!showtimeId) return;
+        api<{ seatId: string }[]>(`/showtimes/${showtimeId}/seats`)
+            .then((seats) => setSoldSeatIds(seats.map((seat) => seat.seatId)))
+            .catch((err) => console.error('Không tải được ghế đã bán:', err));
+    }, [showtimeId]);
+
     const occupiedSeatIds = useMemo(() => {
         if (!layout || !showtime) return new Set<string>();
         const occupied = getSeededOccupiedSeatIds(showtime.id, layout);
-        bookings
-            .filter(
-                (booking) =>
-                    booking.showtime.showtimeId === showtime.id &&
-                    booking.status !== 'Đã hủy' &&
-                    booking.status !== 'Đã hoàn tiền',
-            )
-            .forEach((booking) => booking.seats.forEach((seat) => occupied.add(seat.id)));
+        soldSeatIds.forEach((seatId) => occupied.add(seatId));
         return occupied;
-    }, [bookings, layout, showtime]);
+    }, [layout, showtime, soldSeatIds]);
 
     if (!context || !layout || !prices || !cinema || !room || !showtime) {
         return (

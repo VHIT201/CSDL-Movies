@@ -70,6 +70,7 @@ const roomUpdateSchema = z.object({
         .nullable()
         .optional(),
     layout: z.any().optional(),
+    seats: z.number().int().optional(),
 });
 
 cinemasRouter.put('/:cinemaId/rooms/:roomId', authenticate, requireAdmin, async (req, res) => {
