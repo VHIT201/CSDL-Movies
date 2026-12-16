@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { cn } from '@/utils';
-import { Check, X } from 'lucide-react';
+import { Check, Projector, X } from 'lucide-react';
 import type { SeatLayout, SeatTier } from '@/utils/seatLayout';
 
 const TIERS: { key: SeatTier; label: string; seatClass: string; brushClass: string }[] = [
@@ -67,6 +67,7 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
         buildGrid(layout?.rows ?? 8, layout?.cols ?? 12, layout?.seats),
     );
     const [activeTier, setActiveTier] = useState<SeatTier>('standard');
+    const [view3d, setView3d] = useState(false);
     const [painting, setPainting] = useState(false);
     const [aisleCol, setAisleCol] = useState(0);
     const [aisleRow, setAisleRow] = useState(0);
@@ -144,6 +145,7 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
         cn(
             'w-7 h-7 rounded-md border text-[9px] font-bold flex items-center justify-center transition select-none cursor-pointer',
             TIERS.find((t) => t.key === tier)?.seatClass,
+            view3d && tier !== 'empty' && 'shadow-[0_14px_20px_rgba(0,0,0,0.6)] brightness-110',
         );
 
     return (
@@ -163,13 +165,28 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                             {cinemaName} · {roomFormat}
                         </p>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
-                        aria-label="Đóng"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setView3d((v) => !v)}
+                            className={cn(
+                                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition',
+                                view3d
+                                    ? 'bg-red-main/15 border-red-main/50 text-red-main'
+                                    : 'bg-black/40 border-white/10 text-gray-300 hover:border-white/30',
+                            )}
+                            title="Xem sơ đồ dạng rạp 3D"
+                        >
+                            <Projector className="size-4" />
+                            {view3d ? '3D' : 'Xem 3D'}
+                        </button>
+                        <button
+                            onClick={onClose}
+                            className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
+                            aria-label="Đóng"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Toolbar: kích thước + brush hạng ghế */}
@@ -272,34 +289,66 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                 </div>
 
                 {/* Seat grid */}
-                <div className="flex-1 overflow-auto px-6 py-5 text-center">
-                    {/* Màn hình */}
-                    <div className="mx-auto mb-6 w-3/4 max-w-md">
-                        <div className="h-1.5 rounded-full bg-gradient-to-r from-transparent via-red-main/80 to-transparent" />
+                <div
+                    className="flex-1 overflow-auto px-6 py-5 text-center"
+                    style={view3d ? { perspective: '1100px' } : undefined}
+                >
+                    {/* Màn hình — 3D thì phát sáng hắt xuống */}
+                    <div className={cn('mx-auto w-3/4 max-w-md', view3d ? 'mb-0' : 'mb-6')}>
+                        <div
+                            className={cn(
+                                'h-1.5 rounded-full bg-gradient-to-r from-transparent via-red-main/80 to-transparent',
+                                view3d && 'h-3 shadow-[0_10px_50px_12px_rgba(229,9,20,0.35)]',
+                            )}
+                        />
                         <p className="mt-2 text-center text-[10px] font-bold tracking-[0.3em] text-gray-500">
                             MÀN HÌNH
                         </p>
                     </div>
 
+                    {/* Luồng sáng từ màn hình (chỉ ở chế độ 3D) */}
+                    {view3d && (
+                        <div
+                            className="pointer-events-none mx-auto h-14 w-3/4 max-w-md bg-gradient-to-b from-red-main/20 via-red-main/5 to-transparent"
+                            style={{ clipPath: 'polygon(18% 0, 82% 0, 100% 100%, 0 100%)' }}
+                        />
+                    )}
+
                     <div
-                        className="inline-block"
+                        className={cn(
+                            'inline-block',
+                            view3d &&
+                                'rounded-2xl bg-[radial-gradient(ellipse_at_50%_100%,rgba(255,255,255,0.06),transparent_70%)] px-10 pb-10 pt-6',
+                        )}
                         onMouseLeave={() => setPainting(false)}
+                        style={
+                            view3d
+                                ? {
+                                      transform: 'rotateX(55deg)',
+                                      transformStyle: 'preserve-3d',
+                                      transformOrigin: '50% 0%',
+                                  }
+                                : undefined
+                        }
                     >
                         {/* Đang tô */}
-                        <p className="mb-3 text-left text-xs text-gray-500">
+                        <p className="mb-3 text-left text-xs text-gray-500" style={view3d ? { transform: 'rotateX(-55deg)' } : undefined}>
                             Đang tô:{' '}
                             <span className="font-semibold text-white">{TIER_LABEL[activeTier]}</span> — click hoặc
                             kéo lên ghế để đổi hạng
                         </p>
                         {/* Column labels */}
-                        <div className="flex gap-1 mb-1">
+                        <div className="flex gap-1 mb-1" style={view3d ? { transformStyle: 'preserve-3d' } : undefined}>
                             <div className="w-7 shrink-0" />
                             {Array.from({ length: maxCols }, (_, c) => (
                                 <button
                                     key={c}
                                     onClick={() => paintCol(c)}
                                     title={`Tô cả cột ${c + 1}`}
-                                    className="w-7 h-5 text-[10px] font-bold text-gray-400 hover:text-red-main transition text-center"
+                                    className={cn(
+                                        'w-7 h-5 text-[10px] font-bold transition text-center',
+                                        view3d ? 'text-gray-600' : 'text-gray-400 hover:text-red-main',
+                                    )}
                                 >
                                     {c + 1}
                                 </button>
@@ -307,11 +356,18 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                         </div>
 
                         {seats.map((row, r) => (
-                            <div key={r} className="flex gap-1 mb-1">
+                            <div
+                                key={r}
+                                className="flex gap-1 mb-1"
+                                style={view3d ? { transformStyle: 'preserve-3d' } : undefined}
+                            >
                                 <button
                                     onClick={() => paintRow(r)}
                                     title={`Tô cả hàng ${ROW_LABELS[r] ?? r + 1}`}
-                                    className="w-7 h-7 shrink-0 text-[11px] font-bold text-gray-400 hover:text-red-main transition text-center"
+                                    className={cn(
+                                        'w-7 h-7 shrink-0 text-[11px] font-bold transition text-center',
+                                        view3d ? 'text-gray-600' : 'text-gray-400 hover:text-red-main',
+                                    )}
                                 >
                                     {ROW_LABELS[r] ?? r + 1}
                                 </button>
@@ -326,6 +382,7 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                                         onMouseUp={() => setPainting(false)}
                                         title={`${ROW_LABELS[r] ?? r + 1}${c + 1} — ${TIER_LABEL[tier]}`}
                                         className={seatCellClass(tier)}
+                                        style={view3d && tier !== 'empty' ? { transform: 'translateZ(12px)' } : undefined}
                                     >
                                         {tier !== 'empty' ? c + 1 : ''}
                                     </button>
@@ -335,14 +392,20 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                                     <button
                                         onClick={() => trimRow(r)}
                                         title="Bớt ghế cuối hàng"
-                                        className="w-5 h-7 text-xs font-bold text-gray-600 hover:text-red-main transition"
+                                        className={cn(
+                                            'w-5 h-7 text-xs font-bold transition',
+                                            view3d ? 'text-gray-700' : 'text-gray-600 hover:text-red-main',
+                                        )}
                                     >
                                         −
                                     </button>
                                     <button
                                         onClick={() => extendRow(r)}
                                         title="Thêm ghế cuối hàng"
-                                        className="w-5 h-7 text-xs font-bold text-gray-600 hover:text-emerald-400 transition"
+                                        className={cn(
+                                            'w-5 h-7 text-xs font-bold transition',
+                                            view3d ? 'text-gray-700' : 'text-gray-600 hover:text-emerald-400',
+                                        )}
                                     >
                                         +
                                     </button>
