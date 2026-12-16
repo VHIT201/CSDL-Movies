@@ -153,9 +153,17 @@ const MoviesSection: React.FC = () => {
                                     <tr key={movie.id} className="border-t border-white/5 text-gray-300 hover:bg-white/5 transition">
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-3">
-                                                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-main/15 text-red-main">
-                                                    <Clapperboard className="size-5" />
-                                                </div>
+                                                {movie.poster ? (
+                                                    <img
+                                                        src={movie.poster}
+                                                        alt={movie.title}
+                                                        className="size-10 shrink-0 rounded-lg object-cover"
+                                                    />
+                                                ) : (
+                                                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-main/15 text-red-main">
+                                                        <Clapperboard className="size-5" />
+                                                    </div>
+                                                )}
                                                 <div>
                                                     <p className="font-medium text-white">{movie.title}</p>
                                                     <p className="text-xs text-gray-500 line-clamp-1 max-w-64">{movie.description}</p>

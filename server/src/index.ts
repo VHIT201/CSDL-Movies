@@ -10,7 +10,12 @@ import { paymentsRouter } from './routes/payments.js';
 
 const app = express();
 
-app.use(cors({ origin: env.clientOrigin }));
+// CLIENT_ORIGIN="*" cho dev (mọi origin) — production set domain cụ thể, tách nhiều origin bằng dấu phẩy
+app.use(
+    cors({
+        origin: env.clientOrigin === '*' ? true : env.clientOrigin.split(',').map((s) => s.trim()),
+    }),
+);
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));

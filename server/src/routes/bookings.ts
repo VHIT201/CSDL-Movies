@@ -158,13 +158,25 @@ bookingsRouter.patch('/:id/status', authenticate, requireAdmin, async (req, res)
         res.status(400).json({ error: 'Trạng thái không hợp lệ' });
         return;
     }
-    res.json(
-        await prisma.booking.update({
-            where: { id: req.params.id },
-            data: { status: parsed.data.status },
-            include: bookingInclude,
-        }),
-    );
+    const booking = await prisma.booking.update({
+        where: { id: req.params.id },
+        data: { status: parsed.data.status },
+        include: bookingInclude,
+    });
+    // Admin xác nhận tay cũng phải ghi Payment để đối soát (webhook SePay tự ghi)
+    if (parsed.data.status === 'Đã thanh toán') {
+        await prisma.payment.upsert({
+            where: { bookingId: booking.id },
+            create: {
+                bookingId: booking.id,
+                amount: booking.total,
+                method: booking.paymentMethod,
+                transactionRef: 'manual-admin-confirm',
+            },
+            update: {},
+        });
+    }
+    res.json(booking);
 });
 
 // POST /api/bookings/:id/checkin — admin soát vé
