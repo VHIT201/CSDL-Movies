@@ -1,3 +1,5 @@
+import type { FilmType } from '@/types';
+
 export interface MoviesGridProps {
-    movies: Array<any>; // Replace `any` with the proper movie type
-  }
+    movies: FilmType[];
+}

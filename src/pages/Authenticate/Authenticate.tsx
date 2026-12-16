@@ -1,25 +1,45 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Components from './components/components';
+import { useAuthStore } from '@/store/authStore';
 
 function Authenticate() {
     const [signIn, toggle] = useState(true);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [signUpName, setSignUpName] = useState('');
+    const [signUpEmail, setSignUpEmail] = useState('');
+    const [signUpPassword, setSignUpPassword] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [success, setSuccess] = useState<string | null>(null);
     const navigate = useNavigate();
-
-    // Function to handle admin login
-    const handleAdminLogin = () => {
-        navigate('/admin');
-    };
+    const signInAction = useAuthStore((s) => s.signIn);
+    const signUpAction = useAuthStore((s) => s.signUp);
 
     const handleSignIn = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (email === 'admin@gmail.com' && password === 'admin') {
-            handleAdminLogin();
-        } else {
-            alert('Sign in failed. Please check your credentials.');
+        const user = signInAction(email, password);
+        if (!user) {
+            setError('Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.');
+            return;
         }
+        setError(null);
+        navigate(user.role === 'admin' ? '/admin' : '/home');
+    };
+
+    const handleSignUp = (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        const result = signUpAction(signUpName, signUpEmail, signUpPassword);
+        if (result) {
+            setError(result);
+            setSuccess(null);
+            return;
+        }
+        setError(null);
+        setSuccess('Tạo tài khoản thành công! Bạn có thể đăng nhập ngay.');
+        setSignUpName('');
+        setSignUpEmail('');
+        setSignUpPassword('');
     };
 
     return (
@@ -36,21 +56,42 @@ function Authenticate() {
 
             <div className="relative z-10">
                 <Components.Container>
-                    <Components.SignUpContainer signinIn={signIn}>
-                        <Components.Form>
+                    <Components.SignUpContainer $signinIn={signIn}>
+                        <Components.Form onSubmit={handleSignUp}>
                             <Components.Title>Create Account</Components.Title>
                             <Components.Subtitle>Join theMovies and start watching</Components.Subtitle>
-                            <Components.Input type="text" placeholder="Name" autoComplete="name" />
-                            <Components.Input type="email" placeholder="Email" autoComplete="email" />
-                            <Components.Input type="password" placeholder="Password" autoComplete="new-password" />
-                            <Components.Button>Sign Up</Components.Button>
+                            {error && !signIn && <Components.ErrorText>{error}</Components.ErrorText>}
+                            {success && !signIn && <Components.SuccessText>{success}</Components.SuccessText>}
+                            <Components.Input
+                                type="text"
+                                placeholder="Name"
+                                autoComplete="name"
+                                value={signUpName}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSignUpName(e.target.value)}
+                            />
+                            <Components.Input
+                                type="email"
+                                placeholder="Email"
+                                autoComplete="email"
+                                value={signUpEmail}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSignUpEmail(e.target.value)}
+                            />
+                            <Components.Input
+                                type="password"
+                                placeholder="Password"
+                                autoComplete="new-password"
+                                value={signUpPassword}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSignUpPassword(e.target.value)}
+                            />
+                            <Components.Button type="submit">Sign Up</Components.Button>
                         </Components.Form>
                     </Components.SignUpContainer>
 
-                    <Components.SignInContainer signinIn={signIn}>
+                    <Components.SignInContainer $signinIn={signIn}>
                         <Components.Form onSubmit={handleSignIn}>
                             <Components.Title>Sign in</Components.Title>
                             <Components.Subtitle>Welcome back to theMovies</Components.Subtitle>
+                            {error && signIn && <Components.ErrorText>{error}</Components.ErrorText>}
                             <Components.Input
                                 type="email"
                                 placeholder="Email"
@@ -66,14 +107,14 @@ function Authenticate() {
                                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
                             />
 
-                            <Components.Anchor href="#">Forgot your password?</Components.Anchor>
+                            <Components.Anchor href="/forgot-password">Forgot your password?</Components.Anchor>
                             <Components.Button type="submit">Sign In</Components.Button>
                         </Components.Form>
                     </Components.SignInContainer>
 
-                    <Components.OverlayContainer signinIn={signIn}>
-                        <Components.Overlay signinIn={signIn}>
-                            <Components.LeftOverlayPanel signinIn={signIn}>
+                    <Components.OverlayContainer $signinIn={signIn}>
+                        <Components.Overlay $signinIn={signIn}>
+                            <Components.LeftOverlayPanel $signinIn={signIn}>
                                 <Components.Title>Welcome Back!</Components.Title>
                                 <Components.Paragraph>
                                     To keep connected with us please login with your personal info
@@ -81,7 +122,7 @@ function Authenticate() {
                                 <Components.GhostButton onClick={() => toggle(true)}>Sign In</Components.GhostButton>
                             </Components.LeftOverlayPanel>
 
-                            <Components.RightOverlayPanel signinIn={signIn}>
+                            <Components.RightOverlayPanel $signinIn={signIn}>
                                 <Components.Title>Hello, Friend!</Components.Title>
                                 <Components.Paragraph>
                                     Enter your personal details and start your journey with us

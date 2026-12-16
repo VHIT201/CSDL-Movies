@@ -40,7 +40,7 @@ useInfiniteQuery({
         const response = await getFavoriteMedia(MediaType.Movie, pageParam);
 
         // Chỉ lấy id và media_type
-        const favoriteMovies = response ? response.map(item => ({ id: item.id, media_type: "movie" })) : [];
+        const favoriteMovies = response ? response.map(item => ({ id: item.id.toString(), media_type: "movie" })) : [];
 
         // Đẩy chỉ id và media_type vào store Zustand
         favoriteMovies.forEach(item => useFavoriteStore.getState().addFavorite(item));
@@ -64,7 +64,7 @@ useInfiniteQuery({
         const response = await getFavoriteMedia(MediaType.TV, pageParam);
 
         // Chỉ lấy id và media_type
-        const favoriteTVs = response ? response.map(item => ({ id: item.id, media_type: "tv" })) : [];
+        const favoriteTVs = response ? response.map(item => ({ id: item.id.toString(), media_type: "tv" })) : [];
 
         // Đẩy chỉ id và media_type vào store Zustand
         favoriteTVs.forEach(item => useFavoriteStore.getState().addFavorite(item));
@@ -150,14 +150,14 @@ useInfiniteQuery({
 
                 <FilmSection
                     title="Top Trending TV"
-                    viewMoreLink="/tvseries"
+                    viewMoreLink="/tv"
                     mediaType="tv"
                     data={trendingTVFilmList || []}
                 />
 
                 <FilmSection
                     title="Top Rated TV"
-                    viewMoreLink="/tvseries"
+                    viewMoreLink="/tv"
                     mediaType="tv"
                     data={topRatedTVFilmList || []}
                 />

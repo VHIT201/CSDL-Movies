@@ -25,7 +25,7 @@ const FilmList: React.FC<FilmListProps> = ({ filmList, isFetchingNextPage, hasNe
                 poster_path: film.poster_path ?? '',
                 media_type: mediaType
             }));
-    }, [filmList]);
+    }, [filmList, mediaType]);
 
     return (
         <>

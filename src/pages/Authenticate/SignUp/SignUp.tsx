@@ -22,12 +22,13 @@ const Signup: React.FC = () => {
       // localStorage.setItem('userToken', response.user.accessToken);
       setError(null);
       setSuccessMessage('Account created successfully! You can now log in.');
-    } catch (error: any) {
-      if (error.code === 'auth/email-already-in-use') {
+    } catch (error) {
+      const authError = error as { code?: string };
+      if (authError.code === 'auth/email-already-in-use') {
         setError('Email is already in use. Please use a different email.');
-      } else if (error.code === 'auth/invalid-email') {
+      } else if (authError.code === 'auth/invalid-email') {
         setError('Invalid email format. Please enter a valid email.');
-      } else if (error.code === 'auth/weak-password') {
+      } else if (authError.code === 'auth/weak-password') {
         setError('Password should be at least 6 characters long.');
       } else {
         setError('Failed to create an account. Please try again later.');

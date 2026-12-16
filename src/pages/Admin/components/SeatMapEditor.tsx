@@ -1,14 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { cn } from '@/utils';
 import { Check, X } from 'lucide-react';
-
-export type SeatTier = 'standard' | 'vip' | 'couple' | 'empty';
-
-export interface SeatLayout {
-    rows: number;
-    cols: number;
-    seats: SeatTier[][];
-}
+import type { SeatLayout, SeatTier } from '@/utils/seatLayout';
 
 const TIERS: { key: SeatTier; label: string; seatClass: string; brushClass: string }[] = [
     {
@@ -50,9 +43,6 @@ const buildGrid = (rows: number, cols: number, source?: SeatTier[][]): SeatTier[
     Array.from({ length: rows }, (_, r) =>
         Array.from({ length: cols }, (_, c) => source?.[r]?.[c] ?? 'standard'),
     );
-
-export const countSeats = (layout: SeatLayout): number =>
-    layout.seats.flat().filter((s) => s !== 'empty').length;
 
 interface SeatMapEditorProps {
     cinemaName: string;

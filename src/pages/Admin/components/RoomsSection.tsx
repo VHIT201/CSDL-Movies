@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { cn } from '@/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Plus, LayoutGrid, Trash2, X, Check, Banknote, Pencil, Wrench } from 'lucide-react';
-import SeatMapEditor, { SeatLayout } from './SeatMapEditor';
+import SeatMapEditor from './SeatMapEditor';
+import type { SeatLayout } from '@/utils/seatLayout';
 import { useCinemaStore, Cinema, Room, TicketPrices, SeatPriceTier } from '@/store/cinemaStore';
 
 const FORMAT_COLOR: Record<Room['format'], string> = {

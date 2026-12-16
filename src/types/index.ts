@@ -56,7 +56,7 @@ export interface Language {
 export interface FilmDetails {
     adult: boolean;
     backdrop_path: string | null;
-    belongs_to_collection: null | any;
+    belongs_to_collection: Record<string, unknown> | null;
     budget: number;
     genres: Genre[];
     homepage: string;
@@ -168,10 +168,14 @@ export interface User {
   }
 
   export interface FavoriteFilm {
-    id: string;
-    backdrop_path: string;
-    title: string;
+    id: number;
+    backdrop_path: string | null;
+    poster_path: string | null;
+    title?: string;
+    name?: string;
+    original_title?: string;
+    original_name?: string | null;
     overview: string;
     genre_ids: Array<number>;
-    
+    media_type?: string;
 }

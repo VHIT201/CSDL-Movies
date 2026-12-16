@@ -1,12 +1,32 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Images } from '../../assets/images';
 import { cn } from '@/utils';
 import CinemasSection from './components/CinemasSection';
 import RoomsSection from './components/RoomsSection';
+import MoviesSection from './components/MoviesSection';
+import ShowtimesSection from './components/ShowtimesSection';
+import BookingsSection from './components/BookingsSection';
+import CustomersSection from './components/CustomersSection';
+import CheckInSection from './components/CheckInSection';
+import SettingsSection from './components/SettingsSection';
 import { Plus } from 'lucide-react';
+import { useCinemaStore } from '@/store/cinemaStore';
+import { useBookingStore, Booking } from '@/store/bookingStore';
+import { useMovieStore } from '@/store/movieStore';
+import { useAuthStore } from '@/store/authStore';
+import { formatCurrency } from '@/utils/cinema';
 
-type SectionKey = 'dashboard' | 'cinemas' | 'movies' | 'showtimes' | 'rooms' | 'bookings' | 'customers';
+type SectionKey =
+    | 'dashboard'
+    | 'cinemas'
+    | 'movies'
+    | 'showtimes'
+    | 'rooms'
+    | 'bookings'
+    | 'customers'
+    | 'checkin'
+    | 'settings';
 
 const MENU: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
     {
@@ -100,39 +120,106 @@ const MENU: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
             </svg>
         ),
     },
+    {
+        key: 'checkin',
+        label: 'Soát vé',
+        icon: (
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5Zm0 9.75c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5Zm9.75-9.75c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5Z"
+                />
+                <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M13.5 16.875h2.625m2.625 0h2.625m-2.625 0v2.625m0-2.625v-2.625"
+                />
+            </svg>
+        ),
+    },
+    {
+        key: 'settings',
+        label: 'Cài đặt',
+        icon: (
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"
+                />
+            </svg>
+        ),
+    },
 ];
 
-const STATS: { label: string; value: string; delta: string }[] = [
-    { label: 'Vé bán hôm nay', value: '342', delta: '+18% so với hôm qua' },
-    { label: 'Doanh thu hôm nay', value: '48,2 tr', delta: '+12% so với hôm qua' },
-    { label: 'Suất chiếu hôm nay', value: '26', delta: '3 suất sắp chiếu' },
-    { label: 'Phim đang chiếu', value: '14', delta: '2 phim mới tuần này' },
-];
-
-const BOOKING_STATUS_COLOR: Record<string, string> = {
+const BOOKING_STATUS_COLOR: Record<Booking['status'], string> = {
     'Đã thanh toán': 'bg-emerald-500/15 text-emerald-400',
     'Chờ thanh toán': 'bg-amber-500/15 text-amber-400',
     'Đã hủy': 'bg-red-main/15 text-red-main',
+    'Chờ hoàn vé': 'bg-violet-500/15 text-violet-400',
+    'Đã hoàn tiền': 'bg-sky-500/15 text-sky-400',
+    'Từ chối hoàn': 'bg-orange-500/15 text-orange-400',
 };
-
-const RECENT_BOOKINGS = [
-    { id: 'BK-1042', customer: 'Nguyễn Văn An', movie: 'Deadpool & Wolverine', showtime: '19:30 · 14/11', seats: 'E5, E6', total: '240.000₫', status: 'Đã thanh toán' },
-    { id: 'BK-1041', customer: 'Trần Thị Bích', movie: 'Wicked', showtime: '18:00 · 14/11', seats: 'C10', total: '110.000₫', status: 'Đã thanh toán' },
-    { id: 'BK-1040', customer: 'Lê Minh Đức', movie: 'Gladiator II', showtime: '20:15 · 14/11', seats: 'H1, H2, H3', total: '360.000₫', status: 'Chờ thanh toán' },
-    { id: 'BK-1039', customer: 'Phạm Thu Hà', movie: 'Moana 2', showtime: '16:45 · 14/11', seats: 'A7, A8', total: '200.000₫', status: 'Đã thanh toán' },
-    { id: 'BK-1038', customer: 'Hoàng Quốc Bảo', movie: 'Venom: The Last Dance', showtime: '21:00 · 13/11', seats: 'F12', total: '120.000₫', status: 'Đã hủy' },
-];
-
-const SectionPlaceholder: React.FC<{ title: string }> = ({ title }) => (
-    <div className="flex flex-col items-center justify-center h-[60vh] text-center">
-        <p className="text-2xl font-semibold text-white">{title}</p>
-        <p className="mt-2 text-sm text-gray-500">Chức năng đang được phát triển.</p>
-    </div>
-);
 
 const AdminPage: React.FC = () => {
     const navigate = useNavigate();
     const [section, setSection] = useState<SectionKey>('dashboard');
+
+    const cinemas = useCinemaStore((s) => s.cinemas);
+    const bookings = useBookingStore((s) => s.bookings);
+    const movies = useMovieStore((s) => s.movies);
+    const signOut = useAuthStore((s) => s.signOut);
+
+    const stats = useMemo(() => {
+        const today = new Date().toDateString();
+        const todayBookings = bookings.filter(
+            (booking) => new Date(booking.createdAt).toDateString() === today && booking.status !== 'Đã hủy',
+        );
+        const ticketsToday = todayBookings.reduce((sum, booking) => sum + booking.seats.length, 0);
+        const revenueToday = bookings
+            .filter(
+                (booking) =>
+                    new Date(booking.createdAt).toDateString() === today && booking.status === 'Đã thanh toán',
+            )
+            .reduce((sum, booking) => sum + booking.total, 0);
+        const todayIsoLocal = (() => {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        })();
+        const totalShowtimes = cinemas.reduce(
+            (sum, cinema) =>
+                sum +
+                cinema.rooms.reduce(
+                    (acc, room) => acc + room.showtimes.filter((s) => (s.date ?? todayIsoLocal) === todayIsoLocal).length,
+                    0,
+                ),
+            0,
+        );
+        const sellingShowtimes = cinemas.reduce(
+            (sum, cinema) =>
+                sum +
+                cinema.rooms.reduce(
+                    (acc, room) =>
+                        acc +
+                        room.showtimes.filter((s) => (s.date ?? todayIsoLocal) === todayIsoLocal && s.status === 'Đang bán')
+                            .length,
+                    0,
+                ),
+            0,
+        );
+        const nowShowing = movies.filter((movie) => movie.status === 'Đang chiếu').length;
+        const comingSoon = movies.filter((movie) => movie.status === 'Sắp chiếu').length;
+
+        return [
+            { label: 'Vé bán hôm nay', value: String(ticketsToday), delta: `${todayBookings.length} đơn trong ngày` },
+            { label: 'Doanh thu hôm nay', value: formatCurrency(revenueToday), delta: 'Chỉ tính đơn đã thanh toán' },
+            { label: 'Suất chiếu hôm nay', value: String(totalShowtimes), delta: `${sellingShowtimes} suất đang bán` },
+            { label: 'Phim đang chiếu', value: String(nowShowing), delta: `${comingSoon} phim sắp chiếu` },
+        ];
+    }, [bookings, cinemas, movies]);
+
+    const recentBookings = useMemo(() => bookings.slice(0, 5), [bookings]);
 
     return (
         <div className="flex min-h-screen w-full bg-black-main text-left">
@@ -181,7 +268,10 @@ const AdminPage: React.FC = () => {
                         Back to site
                     </button>
                     <button
-                        onClick={() => navigate('/')}
+                        onClick={() => {
+                            signOut();
+                            navigate('/');
+                        }}
                         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-400 hover:text-red-main hover:bg-white/5 transition"
                     >
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
@@ -207,7 +297,10 @@ const AdminPage: React.FC = () => {
                                 <h1 className="text-3xl font-bold text-white">Dashboard</h1>
                                 <p className="mt-1 text-sm text-gray-500">Tổng quan hệ thống đặt vé theMovies</p>
                             </div>
-                            <button className="flex items-center gap-2 h-11 px-6 rounded-lg bg-red-main text-sm font-semibold text-white shadow-[0_4px_20px_rgba(229,9,20,0.4)] hover:bg-red-main/90 hover:shadow-[0_4px_28px_rgba(229,9,20,0.5)] active:scale-95 transition">
+                            <button
+                                onClick={() => setSection('showtimes')}
+                                className="flex items-center gap-2 h-11 px-6 rounded-lg bg-red-main text-sm font-semibold text-white shadow-[0_4px_20px_rgba(229,9,20,0.4)] hover:bg-red-main/90 hover:shadow-[0_4px_28px_rgba(229,9,20,0.5)] active:scale-95 transition"
+                            >
                                 <Plus className="w-4 h-4" />
                                 Tạo suất chiếu
                             </button>
@@ -215,7 +308,7 @@ const AdminPage: React.FC = () => {
 
                         {/* Stats */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-                            {STATS.map((stat) => (
+                            {stats.map((stat) => (
                                 <div
                                     key={stat.label}
                                     className="rounded-lg bg-white/[0.045] border border-white/10 p-6 shadow-[0_8px_30px_rgba(0,0,0,0.35)] hover:border-red-main/40 hover:bg-white/[0.06] transition"
@@ -231,7 +324,10 @@ const AdminPage: React.FC = () => {
                         <div className="mt-8 rounded-lg bg-white/[0.045] border border-white/10 overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.35)]">
                             <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
                                 <h2 className="text-lg font-semibold text-white">Đơn đặt vé gần đây</h2>
-                                <button className="text-sm text-gray-400 hover:text-red-main transition">
+                                <button
+                                    onClick={() => setSection('bookings')}
+                                    className="text-sm text-gray-400 hover:text-red-main transition"
+                                >
                                     View all
                                 </button>
                             </div>
@@ -245,21 +341,22 @@ const AdminPage: React.FC = () => {
                                         <th className="px-6 py-3 font-medium">Ghế</th>
                                         <th className="px-6 py-3 font-medium">Tổng tiền</th>
                                         <th className="px-6 py-3 font-medium">Trạng thái</th>
-                                        <th className="px-6 py-3 font-medium text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {RECENT_BOOKINGS.map((row) => (
+                                    {recentBookings.map((row) => (
                                         <tr
                                             key={row.id}
                                             className="border-t border-white/5 text-gray-300 hover:bg-white/5 transition"
                                         >
                                             <td className="px-6 py-4 text-red-main font-medium">{row.id}</td>
-                                            <td className="px-6 py-4 text-white font-medium">{row.customer}</td>
-                                            <td className="px-6 py-4">{row.movie}</td>
-                                            <td className="px-6 py-4">{row.showtime}</td>
-                                            <td className="px-6 py-4">{row.seats}</td>
-                                            <td className="px-6 py-4">{row.total}</td>
+                                            <td className="px-6 py-4 text-white font-medium">{row.customer.name}</td>
+                                            <td className="px-6 py-4">{row.showtime.movie}</td>
+                                            <td className="px-6 py-4 tabular-nums">{row.showtime.time}</td>
+                                            <td className="px-6 py-4 tabular-nums">
+                                                {row.seats.map((seat) => seat.id).join(', ')}
+                                            </td>
+                                            <td className="px-6 py-4 tabular-nums">{formatCurrency(row.total)}</td>
                                             <td className="px-6 py-4">
                                                 <span
                                                     className={cn(
@@ -270,24 +367,27 @@ const AdminPage: React.FC = () => {
                                                     {row.status}
                                                 </span>
                                             </td>
-                                            <td className="px-6 py-4 text-right space-x-3">
-                                                <button className="text-gray-400 hover:text-white transition">
-                                                    Chi tiết
-                                                </button>
-                                                <button className="text-gray-400 hover:text-red-main transition">
-                                                    Hủy vé
-                                                </button>
-                                            </td>
                                         </tr>
                                     ))}
+                                    {recentBookings.length === 0 && (
+                                        <tr>
+                                            <td colSpan={7} className="px-6 py-12 text-center text-gray-500">
+                                                Chưa có đơn đặt vé nào. Đơn sẽ xuất hiện khi khách đặt vé trên trang
+                                                người dùng.
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>
                     </>
                 )}
-                {section !== 'dashboard' && section !== 'cinemas' && section !== 'rooms' && (
-                    <SectionPlaceholder title={MENU.find((m) => m.key === section)?.label ?? ''} />
-                )}
+                {section === 'movies' && <MoviesSection />}
+                {section === 'showtimes' && <ShowtimesSection />}
+                {section === 'bookings' && <BookingsSection />}
+                {section === 'customers' && <CustomersSection />}
+                {section === 'checkin' && <CheckInSection />}
+                {section === 'settings' && <SettingsSection />}
             </main>
         </div>
     );

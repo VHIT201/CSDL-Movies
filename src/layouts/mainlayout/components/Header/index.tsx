@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { NavLink } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { fetchUserInfo } from '@/services/user/userService';
-import { User } from '@/types';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { Images } from '../../../../assets/images';
+import { useAuthStore } from '@/store/authStore';
 
 const NavigationLinks = () => (
     <div className="fixed md:relative left-0 md:left-auto right-0 md:right-auto bottom-0 md:bottom-auto flex items-center justify-evenly bg-black md:bg-transparent py-2 md:py-4 -mx-4">
@@ -22,18 +20,20 @@ const NavigationLinks = () => (
                 TV Series
             </NavLink>
         </div>
+        <div className="px-4">
+            <NavLink className="nav-item" to="/showtimes">
+                Đặt vé
+            </NavLink>
+        </div>
     </div>
 );
 
 const Header: React.FC = () => {
     const [isScrolled, setIsScrolled] = useState(false);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-
-    const { data: userInfo } = useQuery<User>({
-        queryKey: ['userInfo'],
-        queryFn: fetchUserInfo,
-        retry: false,
-    });
+    const navigate = useNavigate();
+    const currentUser = useAuthStore((s) => s.currentUser);
+    const signOut = useAuthStore((s) => s.signOut);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -55,14 +55,16 @@ const Header: React.FC = () => {
 
     return (
         <div
-            className={`px-8 flex justify-center fixed top-0 w-full z-50 transition-all duration-200 ease-in-out ${
-                isScrolled ? 'py-4 bg-black-main' : 'py-0 md:py-8 bg-transparent'
+            className={`px-4 md:px-8 flex justify-center fixed top-0 w-full z-50 transition-all duration-200 ease-in-out ${
+                isScrolled
+                    ? 'py-3 md:py-4 bg-black-main'
+                    : 'py-3 md:py-8 bg-black-main/90 md:bg-transparent'
             }`}
         >
             <div className="max-w-screen-2xl  flex justify-between items-center w-full">
-                <a className="hidden md:flex items-center hover:cursor-pointer group" href="/">
-                    <img src={Images.logo} alt="Logo" className="mr-4 w-8 md:w-12" />
-                    <h1 className="text-white font-semibold text-2xl md:text-4xl group-hover:text-red-main group-hover:transition-custom">
+                <a className="flex items-center hover:cursor-pointer group" href="/home">
+                    <img src={Images.logo} alt="Logo" className="mr-2 md:mr-4 w-7 md:w-12" />
+                    <h1 className="text-white font-semibold text-xl md:text-4xl group-hover:text-red-main group-hover:transition-custom">
                         theMovies
                     </h1>
                 </a>
@@ -71,17 +73,41 @@ const Header: React.FC = () => {
                     <NavigationLinks />
 
                     <div className="text-white font-medium relative">
-                        {userInfo ? (
-                            <div className="flex flex-row justify-center gap-4 items-center">
-                                <span>{userInfo.username}</span>
-                                <img
-                                    src={`https://image.tmdb.org/t/p/w32_and_h32_face${userInfo.avatar.tmdb.avatar_path}`}
-                                    alt="User Avatar"
-                                    className="w-8 h-8 rounded-full cursor-pointer"
+                        {currentUser ? (
+                            <div className="flex flex-row justify-center gap-3 md:gap-4 items-center">
+                                <span className="hidden sm:inline text-sm md:text-base">{currentUser.name}</span>
+                                <button
+                                    type="button"
+                                    aria-label="Mở menu tài khoản"
+                                    className="flex size-8 items-center justify-center rounded-full bg-red-main text-sm font-bold text-white cursor-pointer"
                                     onClick={toggleDropdown}
-                                />
+                                >
+                                    {currentUser.name.charAt(0).toUpperCase()}
+                                </button>
                                 {isDropdownOpen && (
-                                    <div className="absolute right-0 mt-64 w-64 bg-white rounded-lg shadow-lg py-2 z-50">
+                                    <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-lg shadow-lg py-2 z-50">
+                                        <NavLink
+                                            to="/profile"
+                                            className="flex items-center px-4 py-2 text-gray-800 hover:bg-gray-100"
+                                        >
+                                            <div className="w-5 h-5 mr-3 text-gray-600">
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    fill="none"
+                                                    viewBox="0 0 24 24"
+                                                    strokeWidth={1.5}
+                                                    stroke="currentColor"
+                                                    className="size-5"
+                                                >
+                                                    <path
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round"
+                                                        d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.25a7.5 7.5 0 0 1 15 0"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            Profile
+                                        </NavLink>
                                         <NavLink
                                             to="/settings"
                                             className="flex items-center px-4 py-2 text-gray-800 hover:bg-gray-100"
@@ -179,9 +205,35 @@ const Header: React.FC = () => {
                                             </div>
                                             Favorite
                                         </NavLink>
+                                        <NavLink
+                                            to="/my-tickets"
+                                            className="flex items-center px-4 py-2 text-gray-800 hover:bg-gray-100"
+                                        >
+                                            <div className="w-5 h-5 mr-3 text-gray-600">
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    fill="none"
+                                                    viewBox="0 0 24 24"
+                                                    strokeWidth={1.5}
+                                                    stroke="currentColor"
+                                                    className="size-5"
+                                                >
+                                                    <path
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round"
+                                                        d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 0 1 0 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 0 1 0-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375Z"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            My Tickets
+                                        </NavLink>
                                         <button
                                             className="flex items-center w-full text-left px-4 py-2 text-gray-800 hover:bg-gray-100"
-                                            onClick={() => alert('Logged Out')}
+                                            onClick={() => {
+                                                signOut();
+                                                setIsDropdownOpen(false);
+                                                navigate('/authenticate');
+                                            }}
                                         >
                                             {/* Placeholder for Icon */}
                                             <div className="w-5 h-5 mr-3 text-gray-600">
@@ -206,7 +258,10 @@ const Header: React.FC = () => {
                                 )}
                             </div>
                         ) : (
-                            <NavLink to="/authenticate" className="nav-item">
+                            <NavLink
+                                to="/authenticate"
+                                className="rounded-lg bg-red-main px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-main/90"
+                            >
                                 Đăng nhập
                             </NavLink>
                         )}

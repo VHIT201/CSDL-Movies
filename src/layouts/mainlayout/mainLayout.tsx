@@ -4,7 +4,7 @@ import { Outlet } from 'react-router-dom';
 
 function MainLayout() {
     return (
-        <div className="main-layout">
+        <div className="main-layout pb-16 md:pb-0">
             <Header />
             <div className="app-content">
                 <Outlet />

@@ -1,5 +1,6 @@
 //Core
 import React from "react";
+import { Link } from "react-router-dom";
 
 //Type
 import { FilmDetails, Credits } from "../../../../types";
@@ -47,6 +48,20 @@ const MovieDetailBanner: React.FC<{
         <p className="py-2 lg:py-4 text-white text-xs md:text-sm lg:text-base text-left">
           {filmDetails.overview}
         </p>
+        <div className="flex flex-wrap items-center gap-3 py-2 lg:py-4">
+          <Link
+            to="/showtimes"
+            className="h-11 px-6 inline-flex items-center justify-center rounded-lg bg-red-main text-sm font-semibold text-white shadow-[0_4px_20px_rgba(229,9,20,0.35)] transition hover:bg-red-main/90"
+          >
+            Đặt vé ngay
+          </Link>
+          <Link
+            to="/favorite"
+            className="h-11 px-6 inline-flex items-center justify-center rounded-lg border border-white/20 text-sm font-semibold text-gray-200 transition hover:border-red-main/60 hover:text-white"
+          >
+            Xem danh sách yêu thích
+          </Link>
+        </div>
         <div className="py-2 lg:py-4 text-left">
           <h3 className="text-white text-xl font-medium">Casts</h3>
           <div className="flex flex-wrap -mx-2 mt-1">

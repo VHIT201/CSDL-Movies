@@ -1,0 +1,140 @@
+generator client {
+    provider = "prisma-client-js"
+}
+
+datasource db {
+    provider = "postgresql"
+    url      = env("DATABASE_URL")
+}
+
+// ==================== AUTH ====================
+
+enum Role {
+    USER
+    ADMIN
+}
+
+model User {
+    id        String    @id @default(cuid())
+    name      String
+    email     String    @unique
+    password  String // bcrypt hash
+    role      Role      @default(USER)
+    createdAt DateTime  @default(now())
+    bookings  Booking[]
+}
+
+// ==================== CINEMA ====================
+
+model Cinema {
+    id      String @id @default(cuid())
+    name    String
+    address String
+    rooms   Room[]
+}
+
+model Room {
+    id        String     @id @default(cuid())
+    cinemaId  String
+    cinema    Cinema     @relation(fields: [cinemaId], references: [id], onDelete: Cascade)
+    name      String
+    format    String // '2D' | '3D' | 'IMAX' — giữ string cho khớp frontend
+    seats     Int
+    layout    Json? // SeatLayout: rows × cells
+    prices    Json? // { standard, vip, couple } — null = dùng giá mặc định
+    status    String     @default("active") // 'active' | 'maintenance'
+    showtimes Showtime[]
+
+    @@index([cinemaId])
+}
+
+// ==================== MOVIE ====================
+
+model Movie {
+    id          String     @id @default(cuid())
+    title       String
+    genre       String
+    duration    Int // phút
+    year        Int
+    rating      Float      @default(0)
+    status      String     @default("Đang chiếu") // 'Đang chiếu' | 'Sắp chiếu' | 'Ngừng chiếu'
+    description String?
+    poster      String?
+    showtimes   Showtime[]
+}
+
+// ==================== SHOWTIME ====================
+
+model Showtime {
+    id       String   @id @default(cuid())
+    roomId   String
+    room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    movieId  String
+    movie    Movie    @relation(fields: [movieId], references: [id])
+    date     DateTime @db.Date
+    time     String // "HH:mm"
+    status   String   @default("Đang bán") // 'Đang bán' | 'Gần đầy' | 'Hết vé'
+    bookings Booking[]
+
+    @@unique([roomId, movieId, date, time])
+    @@index([date])
+}
+
+// ==================== BOOKING ====================
+
+model Booking {
+    id            String        @id // "BK-XXXXXXXX"
+    userId        String?
+    user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+    showtimeId    String
+    showtime      Showtime      @relation(fields: [showtimeId], references: [id])
+    customerName  String
+    customerEmail String
+    customerPhone String
+    paymentMethod String // 'card' | 'momo' | 'cash' | 'sepay'
+    total         Int
+    status        String        @default("Chờ thanh toán")
+    // 'Chờ thanh toán' | 'Đã thanh toán' | 'Chờ hoàn vé' | 'Đã hoàn tiền' | 'Từ chối hoàn' | 'Đã hủy'
+    createdAt     DateTime      @default(now())
+    checkedInAt   DateTime?
+    seats         BookingSeat[]
+    payment       Payment?
+
+    @@index([showtimeId])
+    @@index([userId])
+    @@index([customerEmail])
+}
+
+model BookingSeat {
+    id        String  @id @default(cuid())
+    bookingId String
+    booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+    seatId    String // "A1"
+    tier      String // 'standard' | 'vip' | 'couple'
+    price     Int
+
+    @@unique([bookingId, seatId])
+    @@index([bookingId])
+}
+
+// ==================== PAYMENT ====================
+
+model Payment {
+    id             String   @id @default(cuid())
+    bookingId      String   @unique
+    booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+    amount         Int
+    method         String
+    transactionRef String?
+    rawPayload     Json? // raw webhook body từ SePay để đối soát
+    createdAt      DateTime @default(now())
+}
+
+model SepayConfig {
+    id          Int     @id @default(1)
+    bankBin     String
+    accountNo   String
+    accountName String
+    enabled     Boolean @default(true)
+    updatedAt   DateTime @updatedAt
+}

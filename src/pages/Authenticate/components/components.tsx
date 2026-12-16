@@ -2,7 +2,7 @@ import styled from 'styled-components';
 import { Images } from '../../../assets/images';
 
 interface SignInProps {
-  signinIn?: boolean;
+  $signinIn?: boolean;
 }
 
 export const Container = styled.div`
@@ -20,9 +20,7 @@ export const Container = styled.div`
   min-height: 540px;
 `;
 
-export const SignUpContainer = styled.div.attrs<SignInProps>(
-  ({ signinIn, ...props }) => props
-)<SignInProps>`
+export const SignUpContainer = styled.div<SignInProps>`
   position: absolute;
   top: 0;
   height: 100%;
@@ -31,8 +29,8 @@ export const SignUpContainer = styled.div.attrs<SignInProps>(
   width: 50%;
   opacity: 0;
   z-index: 1;
-  ${({ signinIn }) =>
-    signinIn !== true &&
+  ${({ $signinIn }) =>
+    $signinIn !== true &&
     `
       transform: translateX(100%);
       opacity: 1;
@@ -48,7 +46,7 @@ export const SignInContainer = styled.div<SignInProps>`
   left: 0;
   width: 50%;
   z-index: 2;
-  ${({ signinIn }) => signinIn !== true && `transform: translateX(100%);`}
+  ${({ $signinIn }) => $signinIn !== true && `transform: translateX(100%);`}
 `;
 
 export const Form = styled.form`
@@ -75,6 +73,28 @@ export const Subtitle = styled.p`
   font-size: 14px;
   font-weight: 400;
   color: #9a9a9a;
+`;
+
+export const ErrorText = styled.p`
+  margin: -10px 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #ff6b6b;
+  background: rgba(229, 9, 20, 0.12);
+  border: 1px solid rgba(229, 9, 20, 0.3);
+`;
+
+export const SuccessText = styled.p`
+  margin: -10px 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.25);
 `;
 
 export const Input = styled.input`
@@ -162,7 +182,7 @@ export const OverlayContainer = styled.div<SignInProps>`
   overflow: hidden;
   transition: transform 0.6s ease-in-out;
   z-index: 100;
-  ${({ signinIn }) => signinIn !== true && `transform: translateX(-100%);`}
+  ${({ $signinIn }) => $signinIn !== true && `transform: translateX(-100%);`}
 `;
 
 export const Overlay = styled.div<SignInProps>`
@@ -179,7 +199,7 @@ export const Overlay = styled.div<SignInProps>`
   width: 200%;
   transform: translateX(0);
   transition: transform 0.6s ease-in-out;
-  ${({ signinIn }) => signinIn !== true && `transform: translateX(50%);`}
+  ${({ $signinIn }) => $signinIn !== true && `transform: translateX(50%);`}
 `;
 
 export const OverlayPanel = styled.div`
@@ -199,13 +219,13 @@ export const OverlayPanel = styled.div`
 
 export const LeftOverlayPanel = styled(OverlayPanel)<SignInProps>`
   transform: translateX(-20%);
-  ${({ signinIn }) => signinIn !== true && `transform: translateX(0);`}
+  ${({ $signinIn }) => $signinIn !== true && `transform: translateX(0);`}
 `;
 
 export const RightOverlayPanel = styled(OverlayPanel)<SignInProps>`
   right: 0;
   transform: translateX(0);
-  ${({ signinIn }) => signinIn !== true && `transform: translateX(20%);`}
+  ${({ $signinIn }) => $signinIn !== true && `transform: translateX(20%);`}
 `;
 
 export const Paragraph = styled.p`
