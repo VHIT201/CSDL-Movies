@@ -14,12 +14,27 @@ const ROW_LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 interface SeatMap3DProps {
     seats: SeatTier[][];
+    /** Click lên ghế trong 3D — gọi với (row, col) */
+    onPaint?: (row: number, col: number) => void;
 }
 
-/** Sơ đồ rạp 3D thật bằng three.js — ghế là mesh (đệm + thành tựa), màn hình phát sáng, OrbitControls xoay/zoom */
-const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
+/** Sơ đồ rạp 3D bằng three.js — ghế là mesh (đệm + thành tựa), màn hình phát sáng, click/hover raycast */
+const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats, onPaint }) => {
     const mountRef = useRef<HTMLDivElement>(null);
+    // Giữ instanced mesh + map instanceId -> ô ghế để đổi màu không cần rebuild scene
+    const instRef = useRef<THREE.InstancedMesh | null>(null);
+    const cellsRef = useRef<{ r: number; c: number }[]>([]);
+    const paintRef = useRef(onPaint);
+    paintRef.current = onPaint;
+    const seatsRef = useRef(seats);
+    seatsRef.current = seats;
+    // Giữ góc camera khi scene phải rebuild (tô 'Lối đi' đổi cấu trúc)
+    const camRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
 
+    // Key cấu trúc: chỉ rebuild scene khi ghế được thêm/xóa — tô đổi hạng không rebuild
+    const structureKey = seats.map((r) => r.map((t) => (t === 'empty' ? '-' : '#')).join('')).join('|');
+
+    // ---------- Build scene (chỉ khi cấu trúc thay đổi) ----------
     useEffect(() => {
         const mount = mountRef.current;
         if (!mount) return;
@@ -27,7 +42,6 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         const width = mount.clientWidth;
         const height = Math.max(380, Math.min(520, mount.clientWidth * 0.5));
 
-        // ---------- Renderer / scene / camera ----------
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer.setSize(width, height);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -39,15 +53,13 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         scene.fog = new THREE.Fog(0x0b0b0e, 24, 60);
 
         const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 200);
-
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.08;
-        controls.maxPolarAngle = Math.PI / 2.1; // không lật xuống dưới sàn
+        controls.maxPolarAngle = Math.PI / 2.1;
         controls.minDistance = 6;
         controls.maxDistance = 45;
 
-        // ---------- Lights ----------
         scene.add(new THREE.AmbientLight(0x8899bb, 0.55));
 
         const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -64,7 +76,6 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         screenGlow.position.set(0, 5, -4);
         scene.add(screenGlow);
 
-        // ---------- Floor ----------
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(120, 120),
             new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.95 }),
@@ -73,7 +84,6 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         floor.receiveShadow = true;
         scene.add(floor);
 
-        // ---------- Screen: tấm trắng phát sáng + viền đỏ ----------
         const maxCols = Math.max(...seats.map((r) => r.length));
         const screenW = Math.max(12, maxCols * 1.05);
         const screenZ = -3.4;
@@ -97,56 +107,44 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         screenBar.position.set(0, 0.35, screenZ + 0.1);
         scene.add(screenBar);
 
-        // ---------- Seat geometry: đệm ngồi + thành tựa ----------
+        // ---------- Ghế: 1 InstancedMesh, màu per-instance ----------
         const cushion = new THREE.BoxGeometry(0.92, 0.28, 0.85);
         cushion.translate(0, 0.42, 0.05);
         const backrest = new THREE.BoxGeometry(0.92, 0.95, 0.22);
         backrest.translate(0, 0.8, 0.42);
         const seatGeo = mergeGeometries([cushion, backrest])!;
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.05 });
 
-        const materials = (Object.keys(TIER_COLOR) as Exclude<SeatTier, 'empty'>[]).map(
-            (tier) =>
-                new THREE.MeshStandardMaterial({
-                    color: TIER_COLOR[tier],
-                    roughness: 0.65,
-                    metalness: 0.05,
-                }),
-        );
-        const tierKeys = Object.keys(TIER_COLOR) as Exclude<SeatTier, 'empty'>[];
-
-        // Group ghế theo tier -> InstancedMesh cho nhẹ
         const rowGap = 1.7;
         const seatGap = 1.18;
         const totalDepth = seats.length * rowGap;
 
-        const disposers: THREE.InstancedMesh[] = [];
+        const cells: { r: number; c: number; couple: boolean }[] = [];
+        seats.forEach((row, r) =>
+            row.forEach((cell, c) => {
+                if (cell !== 'empty') cells.push({ r, c, couple: cell === 'couple' });
+            }),
+        );
+
+        const inst = new THREE.InstancedMesh(seatGeo, seatMat, cells.length);
         const dummy = new THREE.Object3D();
-
-        tierKeys.forEach((tier, ti) => {
-            const positions: { x: number; z: number; couple: boolean }[] = [];
-            seats.forEach((row, r) => {
-                row.forEach((cell, c) => {
-                    if (cell !== tier) return;
-                    // Căn giữa từng hàng — hàng ngắn/dài khác nhau vẫn đối xứng
-                    positions.push({ x: (c - (row.length - 1) / 2) * seatGap, z: r * rowGap, couple: tier === 'couple' });
-                });
-            });
-            if (positions.length === 0) return;
-
-            const inst = new THREE.InstancedMesh(seatGeo, materials[ti], positions.length);
-            positions.forEach((pos, i) => {
-                dummy.position.set(pos.x, 0, pos.z);
-                dummy.scale.set(pos.couple ? 1.65 : 1, 1, 1);
-                dummy.updateMatrix();
-                inst.setMatrixAt(i, dummy.matrix);
-            });
-            inst.castShadow = true;
-            inst.receiveShadow = true;
-            scene.add(inst);
-            disposers.push(inst);
+        const initColor = new THREE.Color();
+        cells.forEach((cell, i) => {
+            const row = seats[cell.r];
+            dummy.position.set((cell.c - (row.length - 1) / 2) * seatGap, 0, cell.r * rowGap);
+            dummy.scale.set(cell.couple ? 1.65 : 1, 1, 1);
+            dummy.updateMatrix();
+            inst.setMatrixAt(i, dummy.matrix);
+            const tier = seats[cell.r][cell.c];
+            inst.setColorAt(i, initColor.set(TIER_COLOR[tier as Exclude<SeatTier, 'empty'>] ?? TIER_COLOR.standard));
         });
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        scene.add(inst);
+        instRef.current = inst;
+        cellsRef.current = cells;
 
-        // ---------- Nhãn hàng A/B/C ở mép trái sàn ----------
+        // ---------- Nhãn hàng A/B/C ----------
         const makeLabel = (text: string) => {
             const cv = document.createElement('canvas');
             cv.width = cv.height = 64;
@@ -157,29 +155,84 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
             ctx.fillStyle = '#8a8f9e';
             ctx.fillText(text, 32, 34);
             const tex = new THREE.CanvasTexture(cv);
-            const sprite = new THREE.Sprite(
-                new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.85 }),
-            );
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.85 }));
             sprite.scale.set(0.9, 0.9, 1);
             return { sprite, tex };
         };
         const labelRes: { tex: THREE.Texture; mat: THREE.Material }[] = [];
-        const maxRowLen = Math.max(...seats.map((r) => r.length));
         seats.forEach((_, r) => {
-            const label = ROW_LABELS[r] ?? String(r + 1);
-            const { sprite, tex } = makeLabel(label);
+            const { sprite, tex } = makeLabel(ROW_LABELS[r] ?? String(r + 1));
             labelRes.push({ tex, mat: sprite.material as THREE.Material });
-            sprite.position.set(-(maxRowLen * seatGap) / 2 - 1.6, 0.55, r * rowGap);
+            sprite.position.set(-(maxCols * seatGap) / 2 - 1.6, 0.55, r * rowGap);
             scene.add(sprite);
         });
 
-        // ---------- Camera + target ----------
+        // ---------- Camera ----------
         const centerZ = (totalDepth - rowGap) / 2;
-        camera.position.set(totalDepth * 0.38, Math.max(6, totalDepth * 0.5), totalDepth + 4.5);
-        controls.target.set(0, 0.5, centerZ);
+        if (camRef.current) {
+            camera.position.copy(camRef.current.pos);
+            controls.target.copy(camRef.current.target);
+        } else {
+            camera.position.set(totalDepth * 0.38, Math.max(6, totalDepth * 0.5), totalDepth + 4.5);
+            controls.target.set(0, 0.5, centerZ);
+        }
         controls.update();
 
-        // ---------- Loop + resize ----------
+        // ---------- Raycast: hover sáng ghế + click tô ----------
+        const raycaster = new THREE.Raycaster();
+        const ptr = new THREE.Vector2();
+        let hovered = -1;
+        const tmpColor = new THREE.Color();
+
+        const tierColorOf = (i: number) => {
+            const cell = cells[i];
+            const tier = seatsRef.current[cell.r][cell.c];
+            return tmpColor.set(TIER_COLOR[tier as Exclude<SeatTier, 'empty'>] ?? TIER_COLOR.standard);
+        };
+
+        const pick = (e: PointerEvent) => {
+            const rect = renderer.domElement.getBoundingClientRect();
+            ptr.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            ptr.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(ptr, camera);
+            const hit = raycaster.intersectObject(inst)[0];
+            return hit?.instanceId ?? -1;
+        };
+
+        const onMove = (e: PointerEvent) => {
+            const id = pick(e);
+            if (id === hovered) return;
+            if (hovered >= 0) inst.setColorAt(hovered, tierColorOf(hovered));
+            hovered = id;
+            if (hovered >= 0) {
+                inst.setColorAt(hovered, tierColorOf(hovered).multiplyScalar(1.8));
+                renderer.domElement.style.cursor = 'pointer';
+            } else {
+                renderer.domElement.style.cursor = 'grab';
+            }
+            if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        };
+
+        let downX = 0;
+        let downY = 0;
+        const onDown = (e: PointerEvent) => {
+            downX = e.clientX;
+            downY = e.clientY;
+        };
+        const onUp = (e: PointerEvent) => {
+            // Chỉ tô khi gần như không kéo — phân biệt click vs xoay view
+            if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+            const id = pick(e);
+            if (id >= 0) {
+                const cell = cells[id];
+                paintRef.current?.(cell.r, cell.c);
+            }
+        };
+
+        renderer.domElement.addEventListener('pointermove', onMove);
+        renderer.domElement.addEventListener('pointerdown', onDown);
+        renderer.domElement.addEventListener('pointerup', onUp);
+
         let raf = 0;
         const tick = () => {
             controls.update();
@@ -198,24 +251,47 @@ const SeatMap3D: React.FC<SeatMap3DProps> = ({ seats }) => {
         ro.observe(mount);
 
         return () => {
+            camRef.current = { pos: camera.position.clone(), target: controls.target.clone() };
             cancelAnimationFrame(raf);
             ro.disconnect();
             controls.dispose();
-            disposers.forEach((i) => i.dispose());
+            inst.dispose();
             seatGeo.dispose();
             cushion.dispose();
             backrest.dispose();
-            materials.forEach((m) => m.dispose());
+            seatMat.dispose();
             labelRes.forEach((l) => {
                 l.tex.dispose();
                 l.mat.dispose();
             });
+            renderer.domElement.removeEventListener('pointermove', onMove);
+            renderer.domElement.removeEventListener('pointerdown', onDown);
+            renderer.domElement.removeEventListener('pointerup', onUp);
             renderer.dispose();
             mount.removeChild(renderer.domElement);
+            instRef.current = null;
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [structureKey]);
+
+    // ---------- Đồng bộ màu khi tô hạng (không rebuild scene) ----------
+    useEffect(() => {
+        const inst = instRef.current;
+        if (!inst) return;
+        const c = new THREE.Color();
+        cellsRef.current.forEach((cell, i) => {
+            const tier = seats[cell.r][cell.c];
+            inst.setColorAt(i, c.set(TIER_COLOR[tier as Exclude<SeatTier, 'empty'>] ?? TIER_COLOR.standard));
+        });
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     }, [seats]);
 
-    return <div ref={mountRef} className="mx-auto w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#0b0b0e]" />;
+    return (
+        <div
+            ref={mountRef}
+            className="mx-auto w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#0b0b0e]"
+        />
+    );
 };
 
 export default SeatMap3D;

@@ -300,10 +300,13 @@ const SeatMapEditor: React.FC<SeatMapEditorProps> = ({
                                     </div>
                                 }
                             >
-                                <SeatMap3D seats={seats} />
+                                <SeatMap3D seats={seats} onPaint={(r, c) => paintCell(r, c)} />
                             </Suspense>
                             <p className="mt-3 text-xs text-gray-500">
-                                Kéo chuột để xoay góc nhìn · cuộn để zoom · chuyển về 2D để chỉnh sửa sơ đồ
+                                Kéo chuột để xoay · cuộn để zoom ·{' '}
+                                <span className="font-semibold text-gray-300">
+                                    click lên ghế để tô hạng <span className="text-white">{TIER_LABEL[activeTier]}</span>
+                                </span>
                             </p>
                         </>
                     ) : (
