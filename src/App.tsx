@@ -55,6 +55,7 @@ function App() {
         void useCinemaStore.getState().fetchCinemas().catch(console.error);
         void useMovieStore.getState().fetchMovies().catch(console.error);
         void usePaymentStore.getState().fetchSepay();
+        void usePaymentStore.getState().fetchRefundPolicy();
     }, []);
 
     // Nạp vé theo vai trò khi đăng nhập/đăng xuất

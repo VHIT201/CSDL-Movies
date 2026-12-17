@@ -113,7 +113,10 @@ bookingsRouter.get('/:id', async (req, res) => {
 
 // POST /api/bookings/:id/refund — user gửi yêu cầu hoàn vé
 bookingsRouter.post('/:id/refund', optionalAuth, async (req, res) => {
-    const booking = await prisma.booking.findUnique({ where: { id: req.params.id } });
+    const booking = await prisma.booking.findUnique({
+        where: { id: req.params.id },
+        include: { showtime: true },
+    });
     if (!booking) {
         res.status(404).json({ error: 'Không tìm thấy vé.' });
         return;
@@ -122,13 +125,51 @@ bookingsRouter.post('/:id/refund', optionalAuth, async (req, res) => {
         res.status(409).json({ error: `Vé đang ở trạng thái "${booking.status}", không thể yêu cầu hoàn.` });
         return;
     }
-    res.json(
-        await prisma.booking.update({
-            where: { id: booking.id },
-            data: { status: 'Chờ hoàn vé' },
-            include: bookingInclude,
-        }),
-    );
+    if (booking.checkedInAt) {
+        res.status(409).json({ error: 'Vé đã được soát vào cửa — không thể hoàn.' });
+        return;
+    }
+
+    const policy = await prisma.refundPolicy.findUnique({ where: { id: 1 } });
+    if (policy && !policy.enabled) {
+        res.status(409).json({ error: 'Rạp hiện không nhận hoàn vé trực tuyến — vui lòng liên hệ quầy.' });
+        return;
+    }
+
+    // Suất chiếu được hiểu theo giờ VN (UTC+7)
+    const dateStr = booking.showtime.date.toISOString().slice(0, 10);
+    const start = new Date(`${dateStr}T${booking.showtime.time}:00+07:00`);
+    const cutoffMs = (policy?.cutoffHours ?? 0) * 3600_000;
+    if (Date.now() >= start.getTime()) {
+        res.status(409).json({ error: 'Suất chiếu đã bắt đầu — không thể yêu cầu hoàn.' });
+        return;
+    }
+    if (cutoffMs > 0 && Date.now() + cutoffMs >= start.getTime()) {
+        res.status(409).json({ error: `Chỉ được yêu cầu hoàn trước giờ chiếu tối thiểu ${policy!.cutoffHours} giờ.` });
+        return;
+    }
+
+    const updated = await prisma.booking.update({
+        where: { id: booking.id },
+        data: { status: 'Chờ hoàn vé' },
+        include: bookingInclude,
+    });
+    const feePercent = policy?.feePercent ?? 0;
+    res.json({ ...updated, refundQuote: { feePercent, refundAmount: Math.round((booking.total * (100 - feePercent)) / 100) } });
+});
+
+// POST /api/bookings/:id/resend — gửi lại mail vé cho khách
+bookingsRouter.post('/:id/resend', optionalAuth, async (req, res) => {
+    const booking = await prisma.booking.findUnique({
+        where: { id: req.params.id.toUpperCase() },
+        include: bookingInclude,
+    });
+    if (!booking) {
+        res.status(404).json({ error: 'Không tìm thấy vé.' });
+        return;
+    }
+    void sendTicketEmail(booking);
+    res.json({ sent: true, email: booking.customerEmail });
 });
 
 // POST /api/bookings/:id/resolve-refund — admin duyệt/từ chối hoàn vé
@@ -144,7 +185,8 @@ bookingsRouter.post('/:id/resolve-refund', authenticate, requireAdmin, async (re
         data: { status: approve ? 'Đã hoàn tiền' : 'Từ chối hoàn' },
         include: bookingInclude,
     });
-    void sendRefundEmail(updated, approve);
+    const feePercent = approve ? (await prisma.refundPolicy.findUnique({ where: { id: 1 } }))?.feePercent ?? 0 : 0;
+    void sendRefundEmail(updated, approve, Math.round((booking.total * (100 - feePercent)) / 100));
     res.json(updated);
 });
 

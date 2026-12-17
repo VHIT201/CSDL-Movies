@@ -35,6 +35,34 @@ paymentsRouter.put('/sepay-config', authenticate, requireAdmin, async (req, res)
     );
 });
 
+// GET /api/payments/refund-policy — public (trang vé cần hiển thị chính sách)
+paymentsRouter.get('/refund-policy', async (_req, res) => {
+    const policy = await prisma.refundPolicy.findUnique({ where: { id: 1 } });
+    res.json(policy ?? { enabled: true, cutoffHours: 2, feePercent: 0 });
+});
+
+// PUT /api/payments/refund-policy — admin cập nhật chính sách hoàn vé
+const refundPolicySchema = z.object({
+    enabled: z.boolean(),
+    cutoffHours: z.number().int().min(0).max(168),
+    feePercent: z.number().int().min(0).max(100),
+});
+
+paymentsRouter.put('/refund-policy', authenticate, requireAdmin, async (req, res) => {
+    const parsed = refundPolicySchema.safeParse(req.body);
+    if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ' });
+        return;
+    }
+    res.json(
+        await prisma.refundPolicy.upsert({
+            where: { id: 1 },
+            update: parsed.data,
+            create: { id: 1, ...parsed.data },
+        }),
+    );
+});
+
 /**
  * POST /api/payments/sepay-webhook — SePay gọi khi có giao dịch vào.
  * Cấu hình webhook trên my.sepay.vn trỏ về endpoint này.

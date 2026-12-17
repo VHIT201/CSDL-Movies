@@ -143,8 +143,8 @@ export const ticketEmailHtml = async (b: TicketMailData) => {
 export const sendTicketEmail = async (b: TicketMailData) =>
     sendMail(b.customerEmail, `Vé xem phim ${b.id} — ${b.showtime.movie.title}`, await ticketEmailHtml(b));
 
-/** Kết quả yêu cầu hoàn vé */
-export const sendRefundEmail = (b: TicketMailData, approved: boolean) =>
+/** Kết quả yêu cầu hoàn vé — refundAmount = số tiền thực trả (đã trừ phí nếu có) */
+export const sendRefundEmail = (b: TicketMailData, approved: boolean, refundAmount?: number) =>
     sendMail(
         b.customerEmail,
         `Hoàn vé ${b.id} — ${approved ? 'Đã duyệt' : 'Bị từ chối'}`,
@@ -154,7 +154,7 @@ export const sendRefundEmail = (b: TicketMailData, approved: boolean) =>
              <p style="margin:0 0 16px;color:#b8bac6;font-size:14px;">
                ${
                    approved
-                       ? `Yêu cầu hoàn vé <b style="color:#fff;">${b.id}</b> đã được duyệt. Số tiền <b style="color:#e50914;">${vnd(b.total)}</b> sẽ được hoàn về tài khoản thanh toán của bạn trong 3-5 ngày làm việc.`
+                       ? `Yêu cầu hoàn vé <b style="color:#fff;">${b.id}</b> đã được duyệt. Số tiền <b style="color:#e50914;">${vnd(refundAmount ?? b.total)}</b> sẽ được hoàn về tài khoản thanh toán của bạn trong 3-5 ngày làm việc.`
                        : `Yêu cầu hoàn vé <b style="color:#fff;">${b.id}</b> không được chấp nhận — vé của bạn vẫn giữ nguyên hiệu lực. Liên hệ rạp để biết thêm chi tiết.`
                }
              </p>

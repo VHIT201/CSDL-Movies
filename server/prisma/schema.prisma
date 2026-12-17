@@ -138,3 +138,13 @@ model SepayConfig {
     enabled     Boolean @default(true)
     updatedAt   DateTime @updatedAt
 }
+
+model RefundPolicy {
+    id          Int     @id @default(1)
+    enabled     Boolean @default(true)
+    // Chỉ cho phép hoàn trước giờ chiếu tối thiểu N giờ (0 = không giới hạn)
+    cutoffHours Int     @default(2)
+    // Phí hoàn vé tính theo % tổng đơn (0 = hoàn đủ)
+    feePercent  Int     @default(0)
+    updatedAt   DateTime @updatedAt
+}

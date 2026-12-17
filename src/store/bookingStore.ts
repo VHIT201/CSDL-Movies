@@ -128,6 +128,8 @@ interface BookingStore {
     resolveRefund: (bookingId: string, approve: boolean) => Promise<void>;
     /** Admin soát vé tại rạp */
     checkInBooking: (bookingId: string) => Promise<void>;
+    /** Tra cứu vé qua API — dùng khi vé chưa có trong store (đặt sau khi admin mở trang) */
+    lookupBooking: (bookingId: string) => Promise<void>;
 }
 
 export const useBookingStore = create<BookingStore>()(
@@ -213,12 +215,9 @@ export const useBookingStore = create<BookingStore>()(
             },
 
             requestRefund: async (bookingId) => {
-                try {
-                    const updated = await api<ApiBooking>(`/bookings/${bookingId}/refund`, { method: 'POST' });
-                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
-                } catch (err) {
-                    console.error('Không gửi được yêu cầu hoàn vé:', err);
-                }
+                // Throw để trang chi tiết vé hiển thị đúng lý do bị server từ chối
+                const updated = await api<ApiBooking>(`/bookings/${bookingId}/refund`, { method: 'POST' });
+                set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
             },
 
             resolveRefund: async (bookingId, approve) => {
@@ -239,6 +238,15 @@ export const useBookingStore = create<BookingStore>()(
                     set((state) => ({ bookings: upsert(state.bookings, mapBooking(updated)) }));
                 } catch (err) {
                     console.error('Không soát được vé:', err);
+                }
+            },
+
+            lookupBooking: async (bookingId) => {
+                try {
+                    const found = await api<ApiBooking>(`/bookings/${bookingId}`);
+                    set((state) => ({ bookings: upsert(state.bookings, mapBooking(found)) }));
+                } catch {
+                    // Không tìm thấy — UI hiển thị trạng thái rỗng sẵn có
                 }
             },
         }),

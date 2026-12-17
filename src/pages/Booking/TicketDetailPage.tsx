@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, CalendarDays, Clock3, Mail, MapPin, Printer, Undo2, User } from 'lucide-react';
 import { useBookingStore } from '@/store/bookingStore';
+import { usePaymentStore } from '@/store/paymentStore';
+import { api } from '@/network/api';
 import { formatCurrency } from '@/utils/cinema';
 import { cn } from '@/utils';
 
@@ -26,12 +28,35 @@ const TicketDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const booking = useBookingStore((state) => state.bookings.find((item) => item.id === id));
     const requestRefund = useBookingStore((state) => state.requestRefund);
+    const refundPolicy = usePaymentStore((state) => state.refundPolicy);
     const [refundConfirm, setRefundConfirm] = useState(false);
-    const [resendNotice, setResendNotice] = useState(false);
+    const [refundError, setRefundError] = useState('');
+    const [resendNotice, setResendNotice] = useState('');
+    const [resending, setResending] = useState(false);
 
-    const handleResend = () => {
-        setResendNotice(true);
-        window.setTimeout(() => setResendNotice(false), 3000);
+    const handleResend = async () => {
+        if (!booking || resending) return;
+        setResending(true);
+        try {
+            const { email } = await api<{ email: string }>(`/bookings/${booking.id}/resend`, { method: 'POST' });
+            setResendNotice(`Đã gửi lại vé về email ${email}.`);
+        } catch {
+            setResendNotice('Không gửi được email — thử lại sau.');
+        } finally {
+            setResending(false);
+            window.setTimeout(() => setResendNotice(''), 4000);
+        }
+    };
+
+    const handleRefundRequest = async () => {
+        if (!booking) return;
+        setRefundConfirm(false);
+        setRefundError('');
+        try {
+            await requestRefund(booking.id);
+        } catch (err) {
+            setRefundError((err as Error).message);
+        }
     };
 
     const qrMatrix = useMemo(() => {
@@ -85,10 +110,11 @@ const TicketDetailPage: React.FC = () => {
                         <button
                             type="button"
                             onClick={handleResend}
-                            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-sm font-semibold text-gray-300 transition hover:border-white/30 hover:text-white"
+                            disabled={resending}
+                            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-sm font-semibold text-gray-300 transition hover:border-white/30 hover:text-white disabled:opacity-50"
                         >
                             <Mail className="size-4" />
-                            Gửi lại vé
+                            {resending ? 'Đang gửi…' : 'Gửi lại vé'}
                         </button>
                         <button
                             type="button"
@@ -98,7 +124,7 @@ const TicketDetailPage: React.FC = () => {
                             <Printer className="size-4" />
                             In vé
                         </button>
-                        {booking.status === 'Đã thanh toán' && !refundConfirm && (
+                        {booking.status === 'Đã thanh toán' && !booking.checkedInAt && refundPolicy.enabled && !refundConfirm && (
                             <button
                                 type="button"
                                 onClick={() => setRefundConfirm(true)}
@@ -113,16 +139,34 @@ const TicketDetailPage: React.FC = () => {
 
                 {resendNotice && (
                     <p className="mb-6 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-400">
-                        Đã gửi lại vé về email {booking.customer.email}. (Demo — chưa gửi email thật)
+                        {resendNotice}
+                    </p>
+                )}
+
+                {refundError && (
+                    <p className="mb-6 rounded-lg border border-red-main/30 bg-red-main/10 px-4 py-3 text-sm text-red-main">
+                        {refundError}
                     </p>
                 )}
 
                 {refundConfirm && booking.status === 'Đã thanh toán' && (
                     <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-red-main/30 bg-red-main/10 px-4 py-3">
-                        <p className="text-sm text-gray-200">
-                            Xác nhận gửi yêu cầu hoàn vé <span className="font-semibold text-white">{booking.id}</span>? Yêu cầu sẽ
-                            được rạp xem xét trước khi hoàn tiền.
-                        </p>
+                        <div>
+                            <p className="text-sm text-gray-200">
+                                Xác nhận gửi yêu cầu hoàn vé <span className="font-semibold text-white">{booking.id}</span>? Yêu cầu
+                                sẽ được rạp xem xét trước khi hoàn tiền.
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">
+                                {refundPolicy.cutoffHours > 0
+                                    ? `Chính sách: chỉ hoàn trước giờ chiếu tối thiểu ${refundPolicy.cutoffHours} giờ. `
+                                    : ''}
+                                {refundPolicy.feePercent > 0
+                                    ? `Phí hoàn ${refundPolicy.feePercent}% — dự kiến nhận lại ${formatCurrency(
+                                          Math.round((booking.total * (100 - refundPolicy.feePercent)) / 100),
+                                      )}.`
+                                    : `Hoàn đủ ${formatCurrency(booking.total)}.`}
+                            </p>
+                        </div>
                         <div className="flex gap-3">
                             <button
                                 type="button"
@@ -133,10 +177,7 @@ const TicketDetailPage: React.FC = () => {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => {
-                                    requestRefund(booking.id);
-                                    setRefundConfirm(false);
-                                }}
+                                onClick={handleRefundRequest}
                                 className="rounded-lg bg-red-main px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-main/90"
                             >
                                 Gửi yêu cầu
@@ -269,7 +310,7 @@ const TicketDetailPage: React.FC = () => {
                         <div className="mt-6 rounded-lg border border-red-main/20 bg-red-main/10 p-4 text-left">
                             <p className="text-sm font-semibold text-red-main">Lưu ý</p>
                             <p className="mt-1 text-sm leading-6 text-gray-400">
-                                Đây là vé demo được lưu trong trình duyệt. Khi có backend, mã QR và trạng thái vé cần được xác thực phía server.
+                                Mã QR chỉ dùng được một lần tại cổng soát vé. Vui lòng không chia sẻ ảnh vé lên mạng xã hội.
                             </p>
                         </div>
                     </aside>

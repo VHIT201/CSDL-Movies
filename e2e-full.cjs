@@ -153,10 +153,32 @@ async function logout(page) {
     }, [API, bookingCode]).catch(() => null);
     check('13. Don chuyen sang Da thanh toan', apiBooking ? apiBooking.status === 'Đã thanh toán' : !!(await row.locator('text=Đã thanh toán').count()));
 
-    // ---------- 9. Soat ve ----------
+    // ---------- 9. Soat ve (don thu 2 tao qua API — don UI de danh test hoan, ve da soat khong duoc hoan) ----------
+    const checkinCode = await page.evaluate(async ([api, showtimeId]) => {
+        const token = JSON.parse(localStorage.getItem('auth-storage-v2')).state.token;
+        const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+        const created = await (
+            await fetch(`${api}/bookings`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    showtimeId,
+                    seats: [{ seatId: `Z${Math.floor(Math.random() * 90) + 10}`, tier: 'standard', price: 90000 }],
+                    customer: { name: 'E2E Checkin', email: 'e2e-checkin@test.com', phone: '0900000000' },
+                    paymentMethod: 'cash',
+                }),
+            })
+        ).json();
+        await fetch(`${api}/bookings/${created.id}/status`, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({ status: 'Đã thanh toán' }),
+        });
+        return created.id;
+    }, [API, target.id]);
     await page.click('button:has-text("Soát vé")');
     await sleep(800);
-    await page.fill('input[placeholder*="Nhập mã vé"]', bookingCode);
+    await page.fill('input[placeholder*="Nhập mã vé"]', checkinCode);
     await page.locator('button:has-text("Tra cứu")').click();
     await sleep(1200);
     const checkinBtn = page.locator('button:has-text("cho vào"), button:has-text("Xác nhận")').last();
@@ -167,7 +189,7 @@ async function logout(page) {
         const all = await res.json();
         const b = all.find((x) => JSON.stringify(x).includes(code));
         return b?.checkedInAt || null;
-    }, [API, bookingCode]).catch(() => null);
+    }, [API, checkinCode]).catch(() => null);
     check('14. Soat ve ghi checkedInAt', !!afterCheckin, afterCheckin || '');
 
     // ---------- 10. User yeu cau hoan ve ----------

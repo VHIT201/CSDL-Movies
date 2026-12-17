@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, CheckCircle2, QrCode, Save } from 'lucide-react';
+import { Building2, CheckCircle2, QrCode, Save, Undo2 } from 'lucide-react';
 import { usePaymentStore } from '@/store/paymentStore';
 import { cn } from '@/utils';
 
@@ -23,8 +23,12 @@ const inputClass =
 const SettingsSection: React.FC = () => {
     const sepay = usePaymentStore((s) => s.sepay);
     const setSepay = usePaymentStore((s) => s.setSepay);
+    const refundPolicy = usePaymentStore((s) => s.refundPolicy);
+    const setRefundPolicy = usePaymentStore((s) => s.setRefundPolicy);
     const [form, setForm] = useState(sepay);
+    const [policy, setPolicy] = useState(refundPolicy);
     const [saved, setSaved] = useState(false);
+    const [policySaved, setPolicySaved] = useState(false);
 
     const update = (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
         setForm((current) => ({ ...current, [field]: e.target.value }));
@@ -37,6 +41,17 @@ const SettingsSection: React.FC = () => {
             window.setTimeout(() => setSaved(false), 2500);
         } catch {
             setSaved(false);
+        }
+    };
+
+    const handleSavePolicy = async (e: React.FormEvent) => {
+        e.preventDefault();
+        try {
+            await setRefundPolicy(policy);
+            setPolicySaved(true);
+            window.setTimeout(() => setPolicySaved(false), 2500);
+        } catch {
+            setPolicySaved(false);
         }
     };
 
@@ -131,6 +146,95 @@ const SettingsSection: React.FC = () => {
                         Lưu cấu hình
                     </button>
                     {saved && (
+                        <span className="flex items-center gap-1.5 text-sm text-emerald-400">
+                            <CheckCircle2 className="size-4" />
+                            Đã lưu
+                        </span>
+                    )}
+                </div>
+            </form>
+
+            <form
+                onSubmit={handleSavePolicy}
+                className="mt-6 rounded-lg border border-white/10 bg-white/[0.045] p-6 shadow-[0_8px_30px_rgba(0,0,0,0.35)]"
+            >
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <span className="flex size-10 items-center justify-center rounded-lg bg-red-main/15 text-red-main">
+                            <Undo2 className="size-5" />
+                        </span>
+                        <div>
+                            <h2 className="font-semibold text-white">Chính sách hoàn vé</h2>
+                            <p className="text-xs text-gray-500">
+                                Khách gửi yêu cầu hoàn tại trang chi tiết vé — admin duyệt trong mục Đơn đặt vé
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setPolicy((c) => ({ ...c, enabled: !c.enabled }))}
+                        className={cn(
+                            'relative h-7 w-12 rounded-full transition',
+                            policy.enabled ? 'bg-emerald-500' : 'bg-white/15',
+                        )}
+                        aria-label="Bật tắt nhận hoàn vé trực tuyến"
+                    >
+                        <span
+                            className={cn(
+                                'absolute top-1 size-5 rounded-full bg-white transition-all',
+                                policy.enabled ? 'left-6' : 'left-1',
+                            )}
+                        />
+                    </button>
+                </div>
+
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <label className="block">
+                        <span className="mb-2 block text-sm font-medium text-gray-300">
+                            Hoàn trước giờ chiếu tối thiểu (giờ)
+                        </span>
+                        <input
+                            type="number"
+                            min={0}
+                            max={168}
+                            value={policy.cutoffHours}
+                            onChange={(e) =>
+                                setPolicy((c) => ({ ...c, cutoffHours: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))
+                            }
+                            className={cn(inputClass, 'tabular-nums')}
+                        />
+                        <span className="mt-1.5 block text-xs text-gray-600">0 = cho phép hoàn đến sát giờ chiếu</span>
+                    </label>
+                    <label className="block">
+                        <span className="mb-2 block text-sm font-medium text-gray-300">Phí hoàn vé (%)</span>
+                        <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={policy.feePercent}
+                            onChange={(e) =>
+                                setPolicy((c) => ({ ...c, feePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))
+                            }
+                            className={cn(inputClass, 'tabular-nums')}
+                        />
+                        <span className="mt-1.5 block text-xs text-gray-600">Ví dụ 10% — vé 100.000đ hoàn về 90.000đ</span>
+                    </label>
+                </div>
+
+                <p className="mt-4 text-xs leading-5 text-gray-500">
+                    Vé đã soát vào cửa hoặc suất đã qua giờ chiếu luôn bị chặn hoàn. Khi duyệt hoàn, ghế tự mở bán
+                    lại và khách nhận email kết quả — rạp chuyển tiền thủ công về tài khoản khách.
+                </p>
+
+                <div className="mt-6 flex items-center gap-3">
+                    <button
+                        type="submit"
+                        className="flex items-center gap-2 rounded-lg bg-red-main px-6 py-2.5 text-sm font-semibold text-white shadow-[0_4px_20px_rgba(229,9,20,0.4)] transition hover:bg-red-main/90 active:scale-95"
+                    >
+                        <Save className="size-4" />
+                        Lưu chính sách
+                    </button>
+                    {policySaved && (
                         <span className="flex items-center gap-1.5 text-sm text-emerald-400">
                             <CheckCircle2 className="size-4" />
                             Đã lưu

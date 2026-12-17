@@ -16,6 +16,7 @@ const STATUS_COLOR: Record<string, string> = {
 const CheckInSection: React.FC = () => {
     const bookings = useBookingStore((s) => s.bookings);
     const checkInBooking = useBookingStore((s) => s.checkInBooking);
+    const lookupBooking = useBookingStore((s) => s.lookupBooking);
     const [code, setCode] = useState('');
     const [lookup, setLookup] = useState('');
 
@@ -34,6 +35,10 @@ const CheckInSection: React.FC = () => {
     const handleLookup = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setLookup(code);
+        // Vé có thể được đặt sau khi admin mở trang — tra qua API nếu store chưa có
+        if (!bookings.some((item) => item.id.toLowerCase() === code.trim().toLowerCase())) {
+            void lookupBooking(code.trim());
+        }
     };
 
     return (
