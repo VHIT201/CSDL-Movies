@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../env.js';
 import { prisma } from '../lib/prisma.js';
+import { sendTicketEmail } from '../lib/mailer.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 
 export const paymentsRouter = Router();
@@ -102,7 +103,7 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
         return;
     }
 
-    await prisma.$transaction([
+    const [, updated] = await prisma.$transaction([
         prisma.payment.create({
             data: {
                 bookingId,
@@ -112,8 +113,13 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
                 rawPayload: req.body,
             },
         }),
-        prisma.booking.update({ where: { id: bookingId }, data: { status: 'Đã thanh toán' } }),
+        prisma.booking.update({
+            where: { id: bookingId },
+            data: { status: 'Đã thanh toán' },
+            include: { seats: true, showtime: { include: { movie: true, room: { include: { cinema: true } } } } },
+        }),
     ]);
+    void sendTicketEmail(updated);
 
     res.status(200).json({ matched: true, bookingId, status: 'Đã thanh toán' });
 });
