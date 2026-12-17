@@ -83,11 +83,17 @@ async function logout(page) {
     // Dải ngày UI hiển thị: hôm nay -> +6 (local date YYYY-MM-DD)
     const toIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const windowDays = new Set(Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return toIso(d); }));
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const todayIso = toIso(new Date());
     let target = null;
     outer: for (const c of apiCinemas)
         for (const r of c.rooms)
-            for (const s of r.showtimes)
-                if (s.status === 'Đang bán' && windowDays.has(String(s.date).slice(0, 10))) { target = s; break outer; }
+            for (const s of r.showtimes) {
+                const dateStr = String(s.date).slice(0, 10);
+                // Suất hôm nay nhưng đã qua giờ thì bỏ qua (server/UI chặn suất đã qua)
+                const notExpired = dateStr > todayIso || s.time > nowTime;
+                if (s.status === 'Đang bán' && windowDays.has(dateStr) && notExpired) { target = s; break outer; }
+            }
     check('5. API tra ve suat chieu dang ban', !!target, target ? `${target.date} ${target.time} — ${target.movie}` : '');
 
     await page.goto(BASE + '/showtimes', { waitUntil: 'networkidle' });
@@ -163,7 +169,7 @@ async function logout(page) {
                 headers,
                 body: JSON.stringify({
                     showtimeId,
-                    seats: [{ seatId: `Z${Math.floor(Math.random() * 90) + 10}`, tier: 'standard', price: 90000 }],
+                    seats: [{ seatId: `B${Math.floor(Math.random() * 8) + 3}`, tier: 'standard', price: 90000 }],
                     customer: { name: 'E2E Checkin', email: 'e2e-checkin@test.com', phone: '0900000000' },
                     paymentMethod: 'cash',
                 }),

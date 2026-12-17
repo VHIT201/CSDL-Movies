@@ -72,9 +72,13 @@ paymentsRouter.put('/refund-policy', authenticate, requireAdmin, async (req, res
  */
 paymentsRouter.post('/sepay-webhook', async (req, res) => {
     const authHeader = req.headers.authorization ?? '';
-    if (env.sepayWebhookKey && authHeader !== `Apikey ${env.sepayWebhookKey}`) {
-        res.status(401).json({ error: 'Invalid webhook key' });
-        return;
+    if (env.sepayWebhookKey) {
+        if (authHeader !== `Apikey ${env.sepayWebhookKey}`) {
+            res.status(401).json({ error: 'Invalid webhook key' });
+            return;
+        }
+    } else {
+        console.warn('[sepay-webhook] SEPAY_WEBHOOK_KEY chưa cấu hình — request được chấp nhận không xác thực (chỉ dùng cho dev/demo, set key trước khi lên production)');
     }
 
     const amount = Number(req.body?.transferAmount ?? 0);

@@ -8,6 +8,41 @@ export const bookingsRouter = Router();
 
 const ACTIVE_STATUSES = ['Đã thanh toán', 'Chờ thanh toán', 'Chờ hoàn vé', 'Từ chối hoàn'];
 
+// Giá mặc định khi Room.prices null — giữ đồng bộ với frontend (cinemaStore)
+const DEFAULT_PRICES: Record<string, number> = { standard: 80000, vip: 120000, couple: 180000 };
+const FORMAT_SURCHARGE: Record<string, number> = { '2D': 0, '3D': 20000, IMAX: 50000 };
+
+/** Giờ bắt đầu suất chiếu theo giờ VN (UTC+7) */
+const showtimeStart = (date: Date, time: string) =>
+    new Date(`${date.toISOString().slice(0, 10)}T${time}:00+07:00`).getTime();
+
+/** Chuyển seatId "A1"/"B12" -> {row, col}; hỗ trợ chữ 2 ký tự (AA=26) */
+const parseSeatId = (seatId: string) => {
+    const m = /^([A-Z]{1,2})(\d{1,2})$/.exec(seatId);
+    if (!m) return null;
+    let row = 0;
+    for (const ch of m[1]) row = row * 26 + (ch.charCodeAt(0) - 64);
+    return { row: row - 1, col: Number(m[2]) - 1 };
+};
+
+// Layout mặc định khi Room.layout null — giữ đồng bộ với frontend (utils/cinema.ts)
+const buildDefaultLayout = (seatCount: number): string[][] => {
+    const safeSeatCount = Math.max(40, seatCount || 100);
+    const cols = safeSeatCount >= 200 ? 14 : safeSeatCount >= 130 ? 12 : 10;
+    const rows = Math.max(5, Math.ceil(safeSeatCount / cols));
+    let remaining = rows * cols >= safeSeatCount ? safeSeatCount : rows * cols;
+
+    return Array.from({ length: rows }, (_, rowIndex) =>
+        Array.from({ length: cols }, () => {
+            if (remaining <= 0) return 'empty';
+            remaining -= 1;
+            if (rowIndex === rows - 1) return 'couple';
+            if (rowIndex >= rows - 3) return 'vip';
+            return 'standard';
+        }),
+    );
+};
+
 const bookingInclude = {
     seats: true,
     showtime: {
@@ -24,7 +59,8 @@ const newBookingId = () =>
 const createSchema = z.object({
     showtimeId: z.string().min(1),
     seats: z
-        .array(z.object({ seatId: z.string(), tier: z.enum(['standard', 'vip', 'couple']), price: z.number().int() }))
+        // price client gửi bị bỏ qua — server tự tính theo Room.prices + format
+        .array(z.object({ seatId: z.string(), tier: z.enum(['standard', 'vip', 'couple']), price: z.number().int().optional() }))
         .min(1, 'Chọn ít nhất 1 ghế'),
     customer: z.object({
         name: z.string().min(1),
@@ -43,16 +79,51 @@ bookingsRouter.post('/', optionalAuth, async (req, res) => {
     }
     const { showtimeId, seats, customer, paymentMethod } = parsed.data;
 
-    const showtime = await prisma.showtime.findUnique({ where: { id: showtimeId } });
+    const showtime = await prisma.showtime.findUnique({ where: { id: showtimeId }, include: { room: true } });
     if (!showtime) {
         res.status(404).json({ error: 'Suất chiếu không tồn tại.' });
         return;
+    }
+    if (showtime.status !== 'Đang bán') {
+        res.status(409).json({ error: 'Suất chiếu không còn mở bán.' });
+        return;
+    }
+    if (Date.now() >= showtimeStart(showtime.date, showtime.time)) {
+        res.status(409).json({ error: 'Suất chiếu đã bắt đầu — không thể đặt vé.' });
+        return;
+    }
+
+    // Validate ghế theo layout phòng (nếu có) + tính giá phía server
+    const layoutJson = showtime.room.layout as { rows: number; cols: number; seats: string[][] } | null;
+    const layoutSeats = layoutJson?.seats ?? buildDefaultLayout(showtime.room.seats);
+    const basePrices = (showtime.room.prices as typeof DEFAULT_PRICES | null) ?? DEFAULT_PRICES;
+    const surcharge = FORMAT_SURCHARGE[showtime.room.format] ?? 0;
+    const pricedSeats = [] as { seatId: string; tier: string; price: number }[];
+
+    for (const s of seats) {
+        const pos = parseSeatId(s.seatId);
+        if (!pos) {
+            res.status(400).json({ error: `Mã ghế "${s.seatId}" không hợp lệ.` });
+            return;
+        }
+        if (layoutSeats) {
+            const cell = layoutSeats[pos.row]?.[pos.col];
+            if (cell === undefined || cell === 'empty') {
+                res.status(400).json({ error: `Ghế ${s.seatId} không tồn tại trong sơ đồ phòng.` });
+                return;
+            }
+            if (cell !== s.tier) {
+                res.status(400).json({ error: `Ghế ${s.seatId} là hạng "${cell}", không phải "${s.tier}".` });
+                return;
+            }
+        }
+        pricedSeats.push({ seatId: s.seatId, tier: s.tier, price: (basePrices[s.tier] ?? basePrices.standard) + surcharge });
     }
 
     // Chặn đặt trùng ghế — check ghế đang được giữ bởi đơn hiệu lực
     const taken = await prisma.bookingSeat.findMany({
         where: {
-            seatId: { in: seats.map((s) => s.seatId) },
+            seatId: { in: pricedSeats.map((s) => s.seatId) },
             booking: { showtimeId, status: { in: ACTIVE_STATUSES } },
         },
         select: { seatId: true },
@@ -75,8 +146,8 @@ bookingsRouter.post('/', optionalAuth, async (req, res) => {
             customerPhone: customer.phone,
             paymentMethod,
             status,
-            total: seats.reduce((sum, s) => sum + s.price, 0),
-            seats: { create: seats },
+            total: pricedSeats.reduce((sum, s) => sum + s.price, 0),
+            seats: { create: pricedSeats },
         },
         include: bookingInclude,
     });
@@ -119,6 +190,11 @@ bookingsRouter.post('/:id/refund', optionalAuth, async (req, res) => {
     });
     if (!booking) {
         res.status(404).json({ error: 'Không tìm thấy vé.' });
+        return;
+    }
+    // Vé gắn tài khoản chỉ cho chính chủ yêu cầu hoàn — vé guest ai có mã cũng gửi được (giới hạn đã biết)
+    if (booking.userId && booking.userId !== req.user?.id) {
+        res.status(403).json({ error: 'Vé này thuộc tài khoản khác — đăng nhập để yêu cầu hoàn.' });
         return;
     }
     if (booking.status !== 'Đã thanh toán') {

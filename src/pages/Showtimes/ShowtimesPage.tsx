@@ -23,6 +23,7 @@ const toIsoDate = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const todayIso = toIsoDate(new Date());
+const currentTime = new Date().toTimeString().slice(0, 5);
 
 const DATE_OPTIONS = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
@@ -67,10 +68,13 @@ const ShowtimesPage: React.FC = () => {
                     .map((room) => ({
                         ...room,
                         showtimes: room.showtimes.filter((showtime) => {
-                            const matchesDate = (showtime.date ?? todayIso) === dateFilter;
+                            const showDate = showtime.date ?? todayIso;
+                            const matchesDate = showDate === dateFilter;
                             const matchesMovie = movieFilter === 'all' || showtime.movie === movieFilter;
                             const matchesKeyword = !keyword || cinemaMatches || showtime.movie.toLowerCase().includes(keyword);
-                            return matchesDate && matchesMovie && matchesKeyword;
+                            // Suất trong ngày hôm nay mà đã qua giờ chiếu thì ẩn
+                            const notExpired = showDate > todayIso || showtime.time > currentTime;
+                            return matchesDate && matchesMovie && matchesKeyword && notExpired;
                         }),
                     }))
                     .filter((room) => room.showtimes.length > 0);
