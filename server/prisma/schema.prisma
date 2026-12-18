@@ -75,6 +75,7 @@ model Showtime {
     time     String // "HH:mm"
     status   String   @default("Đang bán") // 'Đang bán' | 'Gần đầy' | 'Hết vé'
     bookings Booking[]
+    seats    BookingSeat[]
 
     @@unique([roomId, movieId, date, time])
     @@index([date])
@@ -106,15 +107,22 @@ model Booking {
 }
 
 model BookingSeat {
-    id        String  @id @default(cuid())
-    bookingId String
-    booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-    seatId    String // "A1"
-    tier      String // 'standard' | 'vip' | 'couple'
-    price     Int
+    id         String   @id @default(cuid())
+    bookingId  String
+    booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+    // Denormalize showtimeId để unique constraint chống 2 đơn đặt trúng 1 ghế cùng suất
+    showtimeId String
+    showtime   Showtime @relation(fields: [showtimeId], references: [id])
+    seatId     String // "A1"
+    tier       String // 'standard' | 'vip' | 'couple'
+    price      Int
+    // released=true khi đơn bị hủy/hoàn — partial unique index UNIQUE(showtimeId, seatId) WHERE NOT released
+    // (tạo tay trong migration vì Prisma chưa hỗ trợ partial unique trong schema)
+    released   Boolean  @default(false)
 
     @@unique([bookingId, seatId])
     @@index([bookingId])
+    @@index([showtimeId])
 }
 
 // ==================== PAYMENT ====================

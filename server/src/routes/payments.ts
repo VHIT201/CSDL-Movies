@@ -77,6 +77,11 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
             res.status(401).json({ error: 'Invalid webhook key' });
             return;
         }
+    } else if (env.isProd) {
+        // Production không có key = ai biết mã BK- cũng giả được xác nhận thanh toán → từ chối hết
+        console.error('[sepay-webhook] NODE_ENV=production nhưng SEPAY_WEBHOOK_KEY chưa cấu hình — từ chối webhook');
+        res.status(503).json({ success: false, error: 'Webhook key not configured' });
+        return;
     } else {
         console.warn('[sepay-webhook] SEPAY_WEBHOOK_KEY chưa cấu hình — request được chấp nhận không xác thực (chỉ dùng cho dev/demo, set key trước khi lên production)');
     }

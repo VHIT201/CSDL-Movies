@@ -11,10 +11,9 @@ const ACTIVE_BOOKING_STATUSES = ['Đã thanh toán', 'Chờ thanh toán', 'Chờ
 showtimesRouter.get('/:id/seats', async (req, res) => {
     const seats = await prisma.bookingSeat.findMany({
         where: {
-            booking: {
-                showtimeId: req.params.id,
-                status: { in: ACTIVE_BOOKING_STATUSES },
-            },
+            showtimeId: req.params.id,
+            released: false,
+            booking: { status: { in: ACTIVE_BOOKING_STATUSES } },
         },
         select: { seatId: true, tier: true, price: true },
     });

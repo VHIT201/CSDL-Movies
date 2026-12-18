@@ -23,12 +23,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function login(page, email, password) {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-    await page.waitForSelector('input[placeholder="Email"]', { timeout: 15000 });
+    await page.waitForSelector('input[placeholder="Email"]', { state: 'attached', timeout: 15000 });
     // DOM có 2 form: Sign Up (index 0) đứng trước Sign In (index 1)
     await page.locator('input[placeholder="Email"]').nth(1).fill(email);
     await page.locator('input[placeholder="Password"]').nth(1).fill(password);
     await page.click('button[type="submit"]:has-text("Sign In")');
-    await sleep(1500);
+    await sleep(3000);
 }
 async function logout(page) {
     await page.evaluate(() => localStorage.clear());
@@ -163,13 +163,20 @@ async function logout(page) {
     const checkinCode = await page.evaluate(async ([api, showtimeId]) => {
         const token = JSON.parse(localStorage.getItem('auth-storage-v2')).state.token;
         const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+        // Ghế unique theo suất ở DB — phải chọn ghế trống, không random
+        const occupied = new Set(
+            (await (await fetch(`${api}/showtimes/${showtimeId}/seats`)).json()).map((s) => s.seatId),
+        );
+        const pool = [];
+        for (const row of ['B', 'C', 'D']) for (let c = 1; c <= 14; c++) pool.push(`${row}${c}`);
+        const seatId = pool.find((s) => !occupied.has(s));
         const created = await (
             await fetch(`${api}/bookings`, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
                     showtimeId,
-                    seats: [{ seatId: `B${Math.floor(Math.random() * 8) + 3}`, tier: 'standard', price: 90000 }],
+                    seats: [{ seatId, tier: 'standard', price: 90000 }],
                     customer: { name: 'E2E Checkin', email: 'e2e-checkin@test.com', phone: '0900000000' },
                     paymentMethod: 'cash',
                 }),
@@ -252,4 +259,4 @@ async function logout(page) {
     console.log(`\n${passed} passed, ${failed} failed`);
     await browser.close();
     process.exit(failed ? 1 : 0);
-})().catch((e) => { console.error('FATAL:', e); process.exit(1); });
+})().catch((e) => { console.log(results.join('\n')); console.error('FATAL:', String(e).slice(0, 300)); process.exit(1); });

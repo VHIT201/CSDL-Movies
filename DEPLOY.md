@@ -51,7 +51,7 @@ npm run build                    # -> dist/
 | `JWT_SECRET` | ✅ | Chuỗi ngẫu nhiên dài — `openssl rand -hex 32` |
 | `PORT` | — | Mặc định `4000` |
 | `CLIENT_ORIGIN` | ✅ | Domain frontend, ví dụ `https://movie.example.com` (nhiều domain tách dấu phẩy) |
-| `SEPAY_WEBHOOK_KEY` | ✅ production | Key đặt trùng với webhook trên my.sepay.vn. **Trống = webhook không xác thực, ai cũng confirm được đơn** |
+| `SEPAY_WEBHOOK_KEY` | ✅ production | Key đặt trùng với webhook trên my.sepay.vn. **Trống + `NODE_ENV=production` = server từ chối mọi webhook (503)**; trống ở dev = không xác thực. Nhớ set `NODE_ENV=production` khi chạy thật |
 | `MAIL_HOST` / `MAIL_PORT` | — | SMTP gửi mail vé. Bỏ trống = hệ thống vẫn chạy, không gửi mail |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | — | |
 | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | — | Ví dụ `noreply@example.com` / `theMovies` |

@@ -7,6 +7,7 @@ import { moviesRouter } from './routes/movies.js';
 import { showtimesRouter } from './routes/showtimes.js';
 import { bookingsRouter } from './routes/bookings.js';
 import { paymentsRouter } from './routes/payments.js';
+import { startExpireJob } from './lib/expirePending.js';
 
 const app = express();
 
@@ -39,4 +40,5 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 
 app.listen(env.port, () => {
     console.log(`theMovies API listening on http://localhost:${env.port}`);
+    startExpireJob();
 });

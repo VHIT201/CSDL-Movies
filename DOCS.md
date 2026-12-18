@@ -75,6 +75,7 @@ erDiagram
     Room ||--o{ Showtime : "mở"
     Movie ||--o{ Showtime : "chiếu tại"
     Showtime ||--o{ Booking : "được đặt trong"
+    Showtime ||--o{ BookingSeat : "ghế bán của suất"
     Booking ||--o{ BookingSeat : "gồm"
     Booking ||--o| Payment : "có"
 
@@ -135,9 +136,11 @@ erDiagram
     BookingSeat {
         string id PK
         string bookingId FK
+        string showtimeId FK "denormalize để chống trùng ghế"
         string seatId "vd A1"
         string tier "standard|vip|couple"
         int price
+        boolean released "true khi đơn hủy/hoàn"
     }
     Payment {
         string id PK
@@ -225,12 +228,22 @@ Dữ liệu seed đồng bộ từ **TMDB API** (poster, rating, thể loại ti
 | Cột | Kiểu | Ràng buộc |
 |---|---|---|
 | `bookingId` | string | **FK → Booking**, `ON DELETE CASCADE` |
+| `showtimeId` | string | **FK → Showtime**, `ON DELETE RESTRICT` — denormalize từ `Booking.showtimeId` để index/unique không cần JOIN |
 | `seatId` | string | Nhãn ghế `"A1"` |
 | `tier` | string | Hạng ghế — snapshot lúc đặt |
 | `price` | int | Giá ghế — snapshot lúc đặt (đổi giá phòng không ảnh hưởng vé cũ) |
+| `released` | boolean | `false` mặc định; `true` khi đơn bị hủy / duyệt hoàn → ghế được bán lại |
 | | | **UNIQUE(bookingId, seatId)** — mỗi ghế xuất hiện 1 lần trong đơn |
+| | | **UNIQUE(showtimeId, seatId) WHERE released = false** — *partial unique index*, tạo tay trong migration `20261218190000_seat_per_showtime_unique` (Prisma chưa khai báo được trong schema) |
+| | | **INDEX(bookingId)**, **INDEX(showtimeId)** |
 
-> **Chống đặt trùng ghế** (bài toán kinh điển của hệ đặt vé): ghế "đã bán" = tồn tại `BookingSeat` có `booking.showtimeId = X` và `booking.status ∈ {Đã thanh toán, Chờ thanh toán, Chờ hoàn vé, Từ chối hoàn}`. Server check trước khi insert — race condition còn lại được chặn bởi unique index + giao dịch ngắn.
+> **Chống đặt trùng ghế** (bài toán kinh điển của hệ đặt vé) được đảm bảo ở **tầng DB**: partial unique index `UNIQUE(showtimeId, seatId) WHERE released = false` đảm bảo 1 ghế chỉ thuộc 1 đơn đang giữ chỗ trên 1 suất. Hai request đặt cùng ghế đồng thời → request sau vi phạm unique (Prisma `P2002`) → server trả `409 "Ghế vừa có người đặt"`. Không cần khóa hàng hay check-trước-insert.
+>
+> Khi đơn kết thúc (`Đã hủy`, `Đã hoàn tiền`), server set `released = true` trong cùng transaction với đổi status → ghế thoát khỏi index, bán lại được. Đơn `Từ chối hoàn` giữ `released = false` (vé vẫn hiệu lực).
+>
+> Sơ đồ ghế đã bán (`GET /api/showtimes/:id/seats`) = `BookingSeat WHERE showtimeId = X AND released = false AND booking.status ∈ {Đã thanh toán, Chờ thanh toán, Chờ hoàn vé, Từ chối hoàn}`.
+>
+> Migration backfill dữ liệu cũ: copy `showtimeId` từ `Booking`, đánh `released = true` cho đơn đã hủy/hoàn, và với ghế trùng từ race condition cũ thì giữ đơn tạo sớm nhất, release phần còn lại — để index tạo được.
 
 #### `Payment` — giao dịch thanh toán
 
@@ -270,9 +283,13 @@ Hai bảng **singleton** (`id = 1`, upsert) lưu config thay vì file/env:
    Mọi trạng thái ──admin hủy──▶ Đã hủy          Đã thanh toán ──soát vé──▶ checkedInAt ≠ NULL
 ```
 
+**Hết hạn thanh toán:** job nền (`server/src/lib/expirePending.ts`, chạy mỗi 60s) tự chuyển đơn `sepay` + `Chờ thanh toán` quá `PENDING_HOLD_MINUTES` (mặc định 15) sang `Đã hủy` và set `released = true`. Điều kiện `status = 'Chờ thanh toán'` nằm trong `UPDATE` nên webhook vừa xác nhận thì không bị hủy nhầm.
+
+**Admin đổi trạng thái** (`PATCH /:id/status`): không cho đổi đơn đã `Đã hủy` / `Đã hoàn tiền` (ghế đã nhả, có thể đã bán lại) hay `Chờ hoàn vé` (phải qua duyệt/từ chối hoàn).
+
 Các tập trạng thái quan trọng:
 
-- **Giữ ghế**: `{Đã thanh toán, Chờ thanh toán, Chờ hoàn vé, Từ chối hoàn}` — ghế đang bị chiếm.
+- **Giữ ghế**: `{Đã thanh toán, Chờ thanh toán, Chờ hoàn vé, Từ chối hoàn}` — ghế đang bị chiếm (`BookingSeat.released = false`). Vào `Đã hủy` / `Đã hoàn tiền` thì `released = true`.
 - **Cho phép soát**: chỉ `Đã thanh toán` và `checkedInAt IS NULL`.
 - **Cho phép hoàn**: `Đã thanh toán`, chưa soát, suất chưa chiếu, trong hạn `cutoffHours`, policy `enabled`.
 
@@ -283,11 +300,12 @@ Các tập trạng thái quan trọng:
 | Luồng | Thao tác DB |
 |---|---|
 | Tra cứu lịch chiếu | `Showtime JOIN Room JOIN Cinema WHERE date = ?` — dùng `INDEX(date)` |
-| Sơ đồ ghế đã bán | `BookingSeat JOIN Booking WHERE showtimeId = ? AND status IN (giữ-ghế)` |
-| Đặt vé | Validate layout + tính giá server-side → check trùng ghế → `INSERT Booking + BookingSeat[]` (cascade) |
+| Sơ đồ ghế đã bán | `BookingSeat WHERE showtimeId = ? AND released = false` (lọc thêm `booking.status IN (giữ-ghế)`) — dùng `INDEX(showtimeId)` |
+| Đặt vé | Validate layout + tính giá server-side → `INSERT Booking + BookingSeat[]` (nested create); trùng ghế bị partial unique index từ chối → 409 |
+| Hủy đơn / duyệt hoàn | Transaction: `UPDATE Booking.status` + `UPDATE BookingSeat SET released = true` |
 | SePay xác nhận | Parse `BK-` từ nội dung CK → `UPDATE status='Đã thanh toán'` + `INSERT Payment` + mail vé |
 | Soát vé | `WHERE id=? AND status='Đã thanh toán' AND checkedInAt IS NULL` → set `checkedInAt` |
-| Hoàn vé | Check policy + ownership + chưa soát + chưa quá giờ → `Chờ hoàn vé` → admin duyệt → `Đã hoàn tiền` (ghế tự mở vì status thoát khỏi tập giữ-ghế) |
+| Hoàn vé | Check policy + ownership + chưa soát + chưa quá giờ → `Chờ hoàn vé` → admin duyệt → `Đã hoàn tiền` + `released = true` (ghế mở lại); admin từ chối → `Từ chối hoàn`, ghế giữ nguyên |
 | Xóa phòng/suất | `ON DELETE CASCADE` dọn Room→Showtime; chặn xóa suất còn đơn hiệu lực |
 
 ## 5. Bảo mật & toàn vẹn dữ liệu
@@ -296,7 +314,8 @@ Các tập trạng thái quan trọng:
 - **JWT**: `Authorization: Bearer` 7 ngày, middleware `authenticate` + `requireAdmin`.
 - **Server-side pricing**: giá vé tính từ `Room.prices` + phụ thu format — client gửi giá bao nhiêu cũng bị bỏ qua.
 - **Validate ghế**: `seatId`/`tier` đối chiếu `Room.layout` (hoặc layout mặc định) trước khi ghi.
-- **Webhook auth**: `Authorization: Apikey <SEPAY_WEBHOOK_KEY>` — chống request giả confirm đơn.
+- **Webhook auth**: `Authorization: Apikey <SEPAY_WEBHOOK_KEY>` — chống request giả confirm đơn. Khi `NODE_ENV=production` mà chưa set key, webhook bị từ chối (503) thay vì nhận không xác thực; chỉ môi trường dev mới cho qua kèm cảnh báo.
+- **Tra cứu vé** (`GET /bookings/:id`): vé gắn tài khoản chỉ chủ vé/admin thấy đủ tên-email-SĐT, người khác nhận bản che (`n***`, `a***@mail.com`). Vé guest vẫn dùng mã vé như bearer (giới hạn đã biết). `POST /:id/resend` chỉ chủ vé/admin (vé có tài khoản), chỉ vé đã thanh toán, tối đa 1 lần/60s/vé.
 - **Zod validate** mọi input API; lỗi trả tiếng Việt cho UI.
 - **Idempotency webhook**: đơn không còn `Chờ thanh toán` → webhook trả 200 "already …", không double-confirm.
 - **Quyền sở hữu vé**: vé gắn `userId` chỉ chủ tài khoản được gửi yêu cầu hoàn.
@@ -305,7 +324,8 @@ Các tập trạng thái quan trọng:
 
 | Hạn chế hiện tại | Hướng nâng cấp |
 |---|---|
-| Khóa ghế mềm (check-trước-insert, không lock DB) | `SELECT ... FOR UPDATE` hoặc bảng `SeatLock` + transaction nghiêm ngặt khi traffic lớn |
+| Ghế chỉ bị chặn khi đã tạo đơn; chưa có giữ chỗ tạm lúc đang chọn ghế | Bảng `SeatLock` có TTL |
+| Đơn cash `Chờ thanh toán` giữ ghế đến khi admin xử lý | Hạn thanh toán riêng cho cash |
 | Giá theo `Room`, chưa theo suất (cuối tuần/lễ) | Thêm `Showtime.prices` override |
 | Guest refund dựa vào mã vé (bearer) | OTP qua email xác minh chủ vé |
 | `status` là string tiếng Việt, chưa normalize enum | Tách bảng `Status`/enum DB khi cần i18n |

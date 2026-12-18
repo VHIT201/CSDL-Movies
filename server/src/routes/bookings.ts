@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { sendRefundEmail, sendTicketEmail } from '../lib/mailer.js';
 import { authenticate, optionalAuth, requireAdmin } from '../middleware/auth.js';
@@ -120,38 +121,34 @@ bookingsRouter.post('/', optionalAuth, async (req, res) => {
         pricedSeats.push({ seatId: s.seatId, tier: s.tier, price: (basePrices[s.tier] ?? basePrices.standard) + surcharge });
     }
 
-    // Chặn đặt trùng ghế — check ghế đang được giữ bởi đơn hiệu lực
-    const taken = await prisma.bookingSeat.findMany({
-        where: {
-            seatId: { in: pricedSeats.map((s) => s.seatId) },
-            booking: { showtimeId, status: { in: ACTIVE_STATUSES } },
-        },
-        select: { seatId: true },
-    });
-    if (taken.length > 0) {
-        res.status(409).json({ error: `Ghế ${taken.map((s) => s.seatId).join(', ')} vừa có người đặt.` });
-        return;
-    }
-
     const status =
         paymentMethod === 'cash' || paymentMethod === 'sepay' ? 'Chờ thanh toán' : 'Đã thanh toán';
 
-    const booking = await prisma.booking.create({
-        data: {
-            id: newBookingId(),
-            userId: req.user?.id,
-            showtimeId,
-            customerName: customer.name,
-            customerEmail: customer.email,
-            customerPhone: customer.phone,
-            paymentMethod,
-            status,
-            total: pricedSeats.reduce((sum, s) => sum + s.price, 0),
-            seats: { create: pricedSeats },
-        },
-        include: bookingInclude,
-    });
-    res.status(201).json(booking);
+    try {
+        // UNIQUE(showtimeId, seatId) WHERE NOT released ở DB level chặn race double-booking
+        const booking = await prisma.booking.create({
+            data: {
+                id: newBookingId(),
+                userId: req.user?.id,
+                showtimeId,
+                customerName: customer.name,
+                customerEmail: customer.email,
+                customerPhone: customer.phone,
+                paymentMethod,
+                status,
+                total: pricedSeats.reduce((sum, s) => sum + s.price, 0),
+                seats: { create: pricedSeats.map((s) => ({ ...s, showtimeId })) },
+            },
+            include: bookingInclude,
+        });
+        res.status(201).json(booking);
+    } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+            res.status(409).json({ error: 'Ghế vừa có người đặt — vui lòng chọn ghế khác.' });
+            return;
+        }
+        throw err;
+    }
 });
 
 // GET /api/bookings/mine — vé của user đăng nhập
@@ -169,14 +166,33 @@ bookingsRouter.get('/', authenticate, requireAdmin, async (_req, res) => {
     res.json(await prisma.booking.findMany({ include: bookingInclude, orderBy: { createdAt: 'desc' } }));
 });
 
+/**
+ * Vé gắn tài khoản: chỉ chủ vé / admin xem đủ thông tin khách.
+ * Vé guest (userId null): mã vé đóng vai trò bearer — giới hạn đã biết, ghi trong DOCS.
+ */
+const canSeeCustomer = (booking: { userId: string | null }, user?: { id: string; role: string }) =>
+    !booking.userId || user?.role === 'ADMIN' || user?.id === booking.userId;
+
+const maskEmail = (email: string) => email.replace(/^(.).*(@.*)$/, '$1***$2');
+const maskPhone = (phone: string) => phone.slice(0, 3) + '*'.repeat(Math.max(0, phone.length - 5)) + phone.slice(-2);
+
 // GET /api/bookings/:id — tra cứu vé (soát vé / vé của tôi)
-bookingsRouter.get('/:id', async (req, res) => {
+bookingsRouter.get('/:id', optionalAuth, async (req, res) => {
     const booking = await prisma.booking.findUnique({
         where: { id: req.params.id.toUpperCase() },
         include: bookingInclude,
     });
     if (!booking) {
         res.status(404).json({ error: 'Không tìm thấy vé.' });
+        return;
+    }
+    if (!canSeeCustomer(booking, req.user)) {
+        res.json({
+            ...booking,
+            customerName: booking.customerName.charAt(0) + '***',
+            customerEmail: maskEmail(booking.customerEmail),
+            customerPhone: maskPhone(booking.customerPhone),
+        });
         return;
     }
     res.json(booking);
@@ -234,6 +250,8 @@ bookingsRouter.post('/:id/refund', optionalAuth, async (req, res) => {
     res.json({ ...updated, refundQuote: { feePercent, refundAmount: Math.round((booking.total * (100 - feePercent)) / 100) } });
 });
 
+const resendAt = new Map<string, number>();
+
 // POST /api/bookings/:id/resend — gửi lại mail vé cho khách
 bookingsRouter.post('/:id/resend', optionalAuth, async (req, res) => {
     const booking = await prisma.booking.findUnique({
@@ -244,6 +262,21 @@ bookingsRouter.post('/:id/resend', optionalAuth, async (req, res) => {
         res.status(404).json({ error: 'Không tìm thấy vé.' });
         return;
     }
+    if (!canSeeCustomer(booking, req.user)) {
+        res.status(403).json({ error: 'Vé thuộc tài khoản khác — đăng nhập để gửi lại vé.' });
+        return;
+    }
+    if (booking.status !== 'Đã thanh toán') {
+        res.status(409).json({ error: 'Chỉ gửi lại vé đã thanh toán.' });
+        return;
+    }
+    // Chống spam hộp thư khách: 1 lần / 60s / vé
+    const last = resendAt.get(booking.id) ?? 0;
+    if (Date.now() - last < 60_000) {
+        res.status(429).json({ error: 'Vừa gửi vé xong — thử lại sau ít phút.' });
+        return;
+    }
+    resendAt.set(booking.id, Date.now());
     void sendTicketEmail(booking);
     res.json({ sent: true, email: booking.customerEmail });
 });
@@ -256,11 +289,18 @@ bookingsRouter.post('/:id/resolve-refund', authenticate, requireAdmin, async (re
         res.status(409).json({ error: 'Vé không ở trạng thái chờ hoàn.' });
         return;
     }
-    const updated = await prisma.booking.update({
-        where: { id: booking.id },
-        data: { status: approve ? 'Đã hoàn tiền' : 'Từ chối hoàn' },
-        include: bookingInclude,
-    });
+    const [, updated] = await prisma.$transaction([
+        // Duyệt hoàn -> giải phóng ghế để bán lại (từ chối giữ nguyên)
+        prisma.bookingSeat.updateMany({
+            where: { bookingId: booking.id, released: false },
+            data: { released: approve },
+        }),
+        prisma.booking.update({
+            where: { id: booking.id },
+            data: { status: approve ? 'Đã hoàn tiền' : 'Từ chối hoàn' },
+            include: bookingInclude,
+        }),
+    ]);
     const feePercent = approve ? (await prisma.refundPolicy.findUnique({ where: { id: 1 } }))?.feePercent ?? 0 : 0;
     void sendRefundEmail(updated, approve, Math.round((booking.total * (100 - feePercent)) / 100));
     res.json(updated);
@@ -277,11 +317,42 @@ bookingsRouter.patch('/:id/status', authenticate, requireAdmin, async (req, res)
         res.status(400).json({ error: 'Trạng thái không hợp lệ' });
         return;
     }
-    const booking = await prisma.booking.update({
-        where: { id: req.params.id },
-        data: { status: parsed.data.status },
-        include: bookingInclude,
-    });
+    const current = await prisma.booking.findUnique({ where: { id: req.params.id } });
+    if (!current) {
+        res.status(404).json({ error: 'Không tìm thấy vé.' });
+        return;
+    }
+    // Đơn đã kết thúc (hủy/hoàn) đã nhả ghế — không cho sống lại, ghế có thể đã bán cho người khác
+    if (current.status === 'Đã hủy' || current.status === 'Đã hoàn tiền') {
+        res.status(409).json({ error: `Đơn đã "${current.status}" — không thể đổi trạng thái. Hãy tạo đơn mới.` });
+        return;
+    }
+    // Đơn đang xử lý hoàn vé phải đi qua resolve-refund
+    if (current.status === 'Chờ hoàn vé') {
+        res.status(409).json({ error: 'Đơn đang chờ hoàn vé — dùng duyệt/từ chối hoàn.' });
+        return;
+    }
+
+    let booking;
+    try {
+        // Hủy đơn -> nhả ghế; các trạng thái còn lại giữ ghế (released = false, đã false sẵn)
+        [booking] = await prisma.$transaction([
+            prisma.booking.update({
+                where: { id: req.params.id },
+                data: { status: parsed.data.status },
+                include: bookingInclude,
+            }),
+            ...(parsed.data.status === 'Đã hủy'
+                ? [prisma.bookingSeat.updateMany({ where: { bookingId: req.params.id, released: false }, data: { released: true } })]
+                : []),
+        ]);
+    } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+            res.status(409).json({ error: 'Ghế của đơn này vừa có người khác đặt.' });
+            return;
+        }
+        throw err;
+    }
     // Admin xác nhận tay cũng phải ghi Payment để đối soát (webhook SePay tự ghi)
     if (parsed.data.status === 'Đã thanh toán') {
         await prisma.payment.upsert({
