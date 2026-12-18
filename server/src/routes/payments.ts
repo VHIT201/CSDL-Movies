@@ -88,22 +88,22 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
     // Tách mã booking từ nội dung CK — hỗ trợ cả "BK-XXXX" (cũ) lẫn "BKXXXX" (khớp cấu trúc mã SePay)
     const match = content.match(/THEMOVIES\s+BK-?([A-Z0-9]{6,12})/i);
     if (!match) {
-        res.status(200).json({ matched: false, reason: 'no booking code in content' });
+        res.status(200).json({ success: true, matched: false, reason: 'no booking code in content' });
         return;
     }
     const bookingId = `BK-${match[1].toUpperCase()}`;
 
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) {
-        res.status(200).json({ matched: false, reason: 'booking not found' });
+        res.status(200).json({ success: true, matched: false, reason: 'booking not found' });
         return;
     }
     if (booking.status !== 'Chờ thanh toán') {
-        res.status(200).json({ matched: true, bookingId, reason: `already ${booking.status}` });
+        res.status(200).json({ success: true, matched: true, bookingId, reason: `already ${booking.status}` });
         return;
     }
     if (amount < booking.total) {
-        res.status(200).json({ matched: true, bookingId, reason: 'insufficient amount' });
+        res.status(200).json({ success: true, matched: true, bookingId, reason: 'insufficient amount' });
         return;
     }
 
@@ -125,5 +125,5 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
     ]);
     void sendTicketEmail(updated);
 
-    res.status(200).json({ matched: true, bookingId, status: 'Đã thanh toán' });
+    res.status(200).json({ success: true, matched: true, bookingId, status: 'Đã thanh toán' });
 });
