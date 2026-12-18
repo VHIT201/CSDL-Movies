@@ -27,7 +27,8 @@ const SePayPaymentPage: React.FC = () => {
     }
 
     const configured = sepay.enabled && !!sepay.accountNo;
-    const transferContent = `THEMOVIES ${booking.id}`;
+    // Nội dung CK không chứa '-' để khớp cấu trúc mã thanh toán SePay (tiền tố BK + hậu tố số&chữ)
+    const transferContent = `THEMOVIES ${booking.id.replace('-', '')}`;
 
     return (
         <main className="min-h-dvh w-full bg-black-main px-4 pb-20 pt-28 md:px-8 xl:px-16">

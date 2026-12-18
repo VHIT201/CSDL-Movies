@@ -85,13 +85,13 @@ paymentsRouter.post('/sepay-webhook', async (req, res) => {
     const content = String(req.body?.content ?? '');
     const transactionRef = String(req.body?.referenceCode ?? req.body?.id ?? '');
 
-    // Tách mã booking từ nội dung chuyển khoản: "THEMOVIES BK-XXXXXXX"
-    const match = content.match(/THEMOVIES\s+(BK-[A-Z0-9]+)/i);
+    // Tách mã booking từ nội dung CK — hỗ trợ cả "BK-XXXX" (cũ) lẫn "BKXXXX" (khớp cấu trúc mã SePay)
+    const match = content.match(/THEMOVIES\s+BK-?([A-Z0-9]{6,12})/i);
     if (!match) {
         res.status(200).json({ matched: false, reason: 'no booking code in content' });
         return;
     }
-    const bookingId = match[1].toUpperCase();
+    const bookingId = `BK-${match[1].toUpperCase()}`;
 
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) {
