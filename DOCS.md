@@ -57,6 +57,7 @@ movie/
 │       ├── env.ts              # Đọc biến môi trường
 │       ├── middleware/auth.ts  # JWT verify + requireAdmin
 │       ├── lib/mailer.ts       # Nodemailer — e-ticket / hoàn vé / chào mừng
+│       ├── lib/expirePending.ts # Job 60s: hủy đơn SePay quá hạn thanh toán, nhả ghế
 │       └── routes/             # auth, cinemas, movies, showtimes, bookings, payments
 │
 └── e2e-full.cjs                # Test end-to-end (Playwright) 20 kịch bản
@@ -306,7 +307,8 @@ Các tập trạng thái quan trọng:
 | SePay xác nhận | Parse `BK-` từ nội dung CK → `UPDATE status='Đã thanh toán'` + `INSERT Payment` + mail vé |
 | Soát vé | `WHERE id=? AND status='Đã thanh toán' AND checkedInAt IS NULL` → set `checkedInAt` |
 | Hoàn vé | Check policy + ownership + chưa soát + chưa quá giờ → `Chờ hoàn vé` → admin duyệt → `Đã hoàn tiền` + `released = true` (ghế mở lại); admin từ chối → `Từ chối hoàn`, ghế giữ nguyên |
-| Xóa phòng/suất | `ON DELETE CASCADE` dọn Room→Showtime; chặn xóa suất còn đơn hiệu lực |
+| Xóa phòng/suất | `ON DELETE CASCADE` dọn Room→Showtime; chặn xóa suất còn đơn hiệu lực. Phòng/suất đã từng có đơn (kể cả đã hủy) thì FK `Booking → Showtime` (không cascade) khiến xóa thất bại — chưa xử lý |
+| Đơn quá hạn | Job nền: `UPDATE Booking SET status='Đã hủy' WHERE status='Chờ thanh toán' AND paymentMethod='sepay' AND createdAt < now() - N phút` + `released = true` |
 
 ## 5. Bảo mật & toàn vẹn dữ liệu
 

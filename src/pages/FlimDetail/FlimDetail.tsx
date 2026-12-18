@@ -1,5 +1,5 @@
 import React from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import MovieDetailBanner from './components/Banner/MovieDetailBanner';
 import MovieDetailVideoSection from './components/MovieDetailVideoSection/MovieDetailVideoSection';
@@ -7,7 +7,9 @@ import SimilarMoviesSection from './components/SimilarMovieSection/SimilarMovieS
 import { fetchFilmDetails, fetchCredits, fetchSimilarFilms, fetchVideos } from '../../services/detail/detailServices';
 
 const FilmDetailMainView: React.FC = () => {
-    const { id, media_type } = useParams<{ id: string; media_type: string }>();
+    const { id, media_type: mediaTypeParam } = useParams<{ id: string; media_type: string }>();
+    const { pathname } = useLocation();
+    const media_type = mediaTypeParam ?? (pathname.startsWith('/tv') ? 'tv' : 'movie');
     const urlBase = `${media_type}/${id}`;
 
     const {
