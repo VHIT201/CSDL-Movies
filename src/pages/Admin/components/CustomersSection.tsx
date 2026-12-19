@@ -1,17 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { cn } from '@/utils';
-import { Crown, User, X } from 'lucide-react';
-import { useBookingStore, Booking } from '@/store/bookingStore';
+import { ChevronLeft, ChevronRight, Crown, User, X } from 'lucide-react';
+import { Booking, mapBooking, ApiBooking } from '@/store/bookingStore';
+import { api } from '@/network/api';
 import { formatCurrency } from '@/utils/cinema';
 
 interface CustomerSummary {
     name: string;
     email: string;
     phone: string;
-    bookings: Booking[];
-    tickets: number;
-    spend: number;
-    lastBookingAt: string;
+    bookingCount: number;
+    ticketCount: number;
+    totalSpent: number;
+    lastBooking: string;
+}
+
+interface CustomersPage {
+    data: CustomerSummary[];
+    total: number;
+    page: number;
+    totalPages: number;
+}
+
+interface BookingsPage {
+    data: ApiBooking[];
+    total: number;
+    page: number;
+    totalPages: number;
 }
 
 const STATUS_COLOR: Record<Booking['status'], string> = {
@@ -32,48 +47,52 @@ const formatDateTime = (value: string) =>
     }).format(new Date(value));
 
 const CustomersSection: React.FC = () => {
-    const bookings = useBookingStore((s) => s.bookings);
-
     const [query, setQuery] = useState('');
     const [detailTarget, setDetailTarget] = useState<CustomerSummary | null>(null);
+    const [detailBookings, setDetailBookings] = useState<Booking[]>([]);
 
-    // Gom đơn theo email — email là định danh duy nhất của khách trong hệ thống hiện tại
-    const customers = useMemo<CustomerSummary[]>(() => {
-        const byEmail = new Map<string, CustomerSummary>();
-        bookings.forEach((booking) => {
-            const key = booking.customer.email.toLowerCase();
-            const existing = byEmail.get(key);
-            const activeBookings = booking.status !== 'Đã hủy' && booking.status !== 'Đã hoàn tiền';
-            if (existing) {
-                existing.bookings.push(booking);
-                existing.tickets += activeBookings ? booking.seats.length : 0;
-                existing.spend += booking.status === 'Đã thanh toán' ? booking.total : 0;
-                if (booking.createdAt > existing.lastBookingAt) existing.lastBookingAt = booking.createdAt;
-            } else {
-                byEmail.set(key, {
-                    name: booking.customer.name,
-                    email: booking.customer.email,
-                    phone: booking.customer.phone,
-                    bookings: [booking],
-                    tickets: activeBookings ? booking.seats.length : 0,
-                    spend: booking.status === 'Đã thanh toán' ? booking.total : 0,
-                    lastBookingAt: booking.createdAt,
-                });
-            }
-        });
-        return Array.from(byEmail.values()).sort((a, b) => b.spend - a.spend);
-    }, [bookings]);
+    // Server-side pagination + aggregation — hệ thống hàng nghìn đơn, không load hết về client
+    const [page, setPage] = useState(1);
+    const [result, setResult] = useState<CustomersPage | null>(null);
+    const [loading, setLoading] = useState(true);
 
-    const visibleCustomers = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (!q) return customers;
-        return customers.filter(
-            (customer) =>
-                customer.name.toLowerCase().includes(q) ||
-                customer.email.toLowerCase().includes(q) ||
-                customer.phone.includes(q),
-        );
-    }, [customers, query]);
+    const fetchPage = useCallback(async (pageNum: number, q: string) => {
+        setLoading(true);
+        try {
+            const params = new URLSearchParams({ page: String(pageNum) });
+            if (q.trim()) params.set('q', q.trim());
+            setResult(await api<CustomersPage>(`/bookings/customers?${params}`));
+        } catch (err) {
+            console.error('Không tải được khách hàng:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        const t = setTimeout(() => void fetchPage(page, query), 300);
+        return () => clearTimeout(t);
+    }, [page, query, fetchPage]);
+
+    useEffect(() => {
+        setPage(1);
+    }, [query]);
+
+    // Mở chi tiết khách → load vé của khách đó qua search theo email
+    const openDetail = async (customer: CustomerSummary) => {
+        setDetailTarget(customer);
+        setDetailBookings([]);
+        try {
+            const res = await api<BookingsPage>(`/bookings?page=1&limit=100&q=${encodeURIComponent(customer.email)}`);
+            setDetailBookings(res.data.map(mapBooking));
+        } catch (err) {
+            console.error('Không tải được vé của khách:', err);
+        }
+    };
+
+    const visibleCustomers = result?.data ?? [];
+    const totalCount = result?.total ?? 0;
+    const totalPages = result?.totalPages ?? 1;
 
     // Khách chi trên 500k được xem là VIP — hiển thị huy hiệu để admin ưu tiên chăm sóc
     const VIP_THRESHOLD = 500000;
@@ -85,7 +104,7 @@ const CustomersSection: React.FC = () => {
                 <div>
                     <h1 className="text-3xl font-bold text-white">Khách hàng</h1>
                     <p className="mt-1 text-sm text-gray-500">
-                        {customers.length} khách đã đặt vé · tổng hợp từ đơn đặt vé
+                        {totalCount.toLocaleString('vi-VN')} khách đã đặt vé · tổng hợp từ đơn đặt vé
                     </p>
                 </div>
             </div>
@@ -127,7 +146,7 @@ const CustomersSection: React.FC = () => {
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <p className="font-medium text-white">{customer.name}</p>
-                                                {customer.spend >= VIP_THRESHOLD && (
+                                                {customer.totalSpent >= VIP_THRESHOLD && (
                                                     <span className="flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-400">
                                                         <Crown className="size-3" />
                                                         VIP
@@ -140,17 +159,17 @@ const CustomersSection: React.FC = () => {
                                         <p>{customer.email}</p>
                                         <p className="text-xs text-gray-500 tabular-nums">{customer.phone}</p>
                                     </td>
-                                    <td className="px-6 py-4 tabular-nums">{customer.bookings.length}</td>
-                                    <td className="px-6 py-4 tabular-nums">{customer.tickets}</td>
+                                    <td className="px-6 py-4 tabular-nums">{customer.bookingCount}</td>
+                                    <td className="px-6 py-4 tabular-nums">{customer.ticketCount}</td>
                                     <td className="px-6 py-4 tabular-nums font-medium text-white">
-                                        {formatCurrency(customer.spend)}
+                                        {formatCurrency(customer.totalSpent)}
                                     </td>
                                     <td className="px-6 py-4 tabular-nums whitespace-nowrap">
-                                        {formatDateTime(customer.lastBookingAt)}
+                                        {formatDateTime(customer.lastBooking)}
                                     </td>
                                     <td className="px-6 py-4 text-right">
                                         <button
-                                            onClick={() => setDetailTarget(customer)}
+                                            onClick={() => void openDetail(customer)}
                                             className="text-gray-400 hover:text-white transition"
                                         >
                                             Chi tiết
@@ -161,14 +180,39 @@ const CustomersSection: React.FC = () => {
                             {visibleCustomers.length === 0 && (
                                 <tr>
                                     <td colSpan={7} className="px-6 py-12 text-center text-gray-500">
-                                        {customers.length === 0
-                                            ? 'Chưa có khách hàng nào. Dữ liệu sẽ xuất hiện khi có đơn đặt vé.'
-                                            : 'Không có khách nào khớp tìm kiếm.'}
+                                        {loading
+                                            ? 'Đang tải...'
+                                            : query
+                                              ? 'Không có khách nào khớp tìm kiếm.'
+                                              : 'Chưa có khách hàng nào. Dữ liệu sẽ xuất hiện khi có đơn đặt vé.'}
                                     </td>
                                 </tr>
                             )}
                         </tbody>
                     </table>
+                </div>
+
+                {/* Pagination */}
+                <div className="flex items-center justify-between px-5 py-3 border-t border-white/10 text-sm">
+                    <p className="text-gray-500 tabular-nums">
+                        Trang {page}/{totalPages} · {totalCount.toLocaleString('vi-VN')} khách
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            disabled={page <= 1}
+                            className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                        >
+                            <ChevronLeft className="size-4" /> Trước
+                        </button>
+                        <button
+                            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                            disabled={page >= totalPages}
+                            className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                        >
+                            Sau <ChevronRight className="size-4" />
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -206,16 +250,16 @@ const CustomersSection: React.FC = () => {
                         <div className="px-6 py-5 max-h-[70vh] overflow-y-auto">
                             <div className="grid grid-cols-3 gap-3 mb-5">
                                 <div className="rounded-lg border border-white/10 bg-black/30 p-3 text-center">
-                                    <p className="text-lg font-bold tabular-nums text-white">{detailTarget.bookings.length}</p>
+                                    <p className="text-lg font-bold tabular-nums text-white">{detailTarget.bookingCount}</p>
                                     <p className="text-xs text-gray-500">Đơn</p>
                                 </div>
                                 <div className="rounded-lg border border-white/10 bg-black/30 p-3 text-center">
-                                    <p className="text-lg font-bold tabular-nums text-white">{detailTarget.tickets}</p>
+                                    <p className="text-lg font-bold tabular-nums text-white">{detailTarget.ticketCount}</p>
                                     <p className="text-xs text-gray-500">Vé</p>
                                 </div>
                                 <div className="rounded-lg border border-white/10 bg-black/30 p-3 text-center">
                                     <p className="text-lg font-bold tabular-nums text-red-main">
-                                        {formatCurrency(detailTarget.spend)}
+                                        {formatCurrency(detailTarget.totalSpent)}
                                     </p>
                                     <p className="text-xs text-gray-500">Chi tiêu</p>
                                 </div>
@@ -225,7 +269,8 @@ const CustomersSection: React.FC = () => {
                                 Lịch sử đặt vé
                             </p>
                             <div className="space-y-3">
-                                {detailTarget.bookings.map((booking) => (
+                                {detailBookings.length === 0 && <p className="text-sm text-gray-500 text-center py-4">Đang tải vé...</p>}
+                                {detailBookings.map((booking) => (
                                     <div
                                         key={booking.id}
                                         className="rounded-lg border border-white/10 bg-black/30 p-4 text-sm"

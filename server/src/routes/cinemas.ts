@@ -12,9 +12,17 @@ const cinemaInclude = {
     },
 } as const;
 
-// GET /api/cinemas — toàn bộ rạp + phòng + suất chiếu (public, trang user cần)
+// GET /api/cinemas — toàn bộ rạp + phòng + suất chiếu TỪ HÔM NAY trở đi (public, trang user cần).
+// Suất quá khứ không ai đặt được nên không trả về — tránh payload phình theo thời gian vận hành.
 cinemasRouter.get('/', async (_req, res) => {
-    const cinemas = await prisma.cinema.findMany({ include: cinemaInclude });
+    const today = new Date(new Date().setHours(0, 0, 0, 0));
+    const cinemas = await prisma.cinema.findMany({
+        include: {
+            rooms: {
+                include: { showtimes: { where: { date: { gte: today } }, include: { movie: true } } },
+            },
+        },
+    });
     res.json(cinemas);
 });
 

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, CalendarDays, Clock3, MapPin, ScanLine, Search, Ticket, TriangleAlert, User } from 'lucide-react';
 import { useBookingStore } from '@/store/bookingStore';
 import { formatCurrency } from '@/utils/cinema';
+import { api } from '@/network/api';
 import { cn } from '@/utils';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -25,12 +26,19 @@ const CheckInSection: React.FC = () => {
         [bookings, lookup],
     );
 
-    const checkedToday = useMemo(() => {
-        const today = new Date().toDateString();
-        return bookings.filter(
-            (item) => item.checkedInAt && new Date(item.checkedInAt).toDateString() === today,
-        ).length;
-    }, [bookings]);
+    // Đếm soát vé hôm nay từ server — store không còn preload toàn bộ đơn
+    const [checkedToday, setCheckedToday] = useState(0);
+    const refreshCheckedToday = useCallback(async () => {
+        try {
+            const res = await api<{ stats: { checkedInToday: number } }>('/bookings?page=1&limit=1');
+            setCheckedToday(res.stats.checkedInToday);
+        } catch {
+            /* bỏ qua — số liệu phụ */
+        }
+    }, []);
+    useEffect(() => {
+        void refreshCheckedToday();
+    }, [refreshCheckedToday]);
 
     const handleLookup = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -153,7 +161,10 @@ const CheckInSection: React.FC = () => {
                         ) : booking.status === 'Đã thanh toán' ? (
                             <button
                                 type="button"
-                                onClick={() => checkInBooking(booking.id)}
+                                onClick={async () => {
+                                    await checkInBooking(booking.id);
+                                    void refreshCheckedToday();
+                                }}
                                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-3.5 text-sm font-semibold text-white transition hover:bg-emerald-500 active:scale-[0.99]"
                             >
                                 <BadgeCheck className="size-5" />

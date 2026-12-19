@@ -161,9 +161,138 @@ bookingsRouter.get('/mine', authenticate, async (req, res) => {
     res.json(bookings);
 });
 
-// GET /api/bookings — admin xem tất cả
-bookingsRouter.get('/', authenticate, requireAdmin, async (_req, res) => {
-    res.json(await prisma.booking.findMany({ include: bookingInclude, orderBy: { createdAt: 'desc' } }));
+// GET /api/bookings — admin xem tất cả.
+// Có ?page/?limit → trả { data, total, page, totalPages, stats } (server-side pagination + filter).
+// Không param → trả array full như cũ (backward compat — không dùng cho UI admin nữa).
+bookingsRouter.get('/', authenticate, requireAdmin, async (req, res) => {
+    const { page, limit, status, q } = req.query as Record<string, string | undefined>;
+    if (!page && !limit && !status && !q) {
+        res.json(await prisma.booking.findMany({ include: bookingInclude, orderBy: { createdAt: 'desc' } }));
+        return;
+    }
+
+    const pageNum = Math.max(1, Number(page) || 1);
+    const take = Math.min(100, Math.max(1, Number(limit) || 20));
+
+    const where: Prisma.BookingWhereInput = {};
+    if (status && status !== 'all') where.status = status;
+    if (q?.trim()) {
+        const term = q.trim();
+        where.OR = [
+            { id: { contains: term, mode: 'insensitive' } },
+            { customerName: { contains: term, mode: 'insensitive' } },
+            { customerEmail: { contains: term, mode: 'insensitive' } },
+            { showtime: { movie: { title: { contains: term, mode: 'insensitive' } } } },
+        ];
+    }
+
+    const [data, total, stats] = await Promise.all([
+        prisma.booking.findMany({
+            where,
+            include: bookingInclude,
+            orderBy: { createdAt: 'desc' },
+            skip: (pageNum - 1) * take,
+            take,
+        }),
+        prisma.booking.count({ where }),
+        // Stats trên TOÀN BỘ hệ thống (không theo filter) cho thẻ tổng quan
+        Promise.all([
+            prisma.booking.aggregate({ _sum: { total: true }, where: { status: 'Đã thanh toán' } }),
+            prisma.booking.count({ where: { status: 'Đã thanh toán' } }),
+            prisma.booking.count({ where: { status: 'Chờ thanh toán' } }),
+            prisma.booking.count({ where: { status: 'Chờ hoàn vé' } }),
+        ]).then(async ([revenue, paid, pending, refundPending]) => ({
+            revenue: revenue._sum.total ?? 0,
+            paid,
+            pending,
+            refundPending,
+            checkedInToday: await prisma.booking.count({
+                where: { checkedInAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } },
+            }),
+        })),
+    ]);
+
+    res.json({ data, total, page: pageNum, totalPages: Math.max(1, Math.ceil(total / take)), stats });
+});
+
+// GET /api/bookings/dashboard-stats — admin dashboard: số liệu hôm nay + đơn gần nhất
+bookingsRouter.get('/dashboard-stats', authenticate, requireAdmin, async (_req, res) => {
+    const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
+    const [todayActive, todayRevenue, ticketsToday, recent] = await Promise.all([
+        prisma.booking.count({ where: { createdAt: { gte: todayStart }, status: { not: 'Đã hủy' } } }),
+        prisma.booking.aggregate({
+            _sum: { total: true },
+            where: { createdAt: { gte: todayStart }, status: 'Đã thanh toán' },
+        }),
+        prisma.bookingSeat.count({
+            where: { released: false, booking: { createdAt: { gte: todayStart }, status: { not: 'Đã hủy' } } },
+        }),
+        prisma.booking.findMany({ include: bookingInclude, orderBy: { createdAt: 'desc' }, take: 5 }),
+    ]);
+    res.json({
+        bookingsToday: todayActive,
+        revenueToday: todayRevenue._sum.total ?? 0,
+        ticketsToday,
+        recent,
+    });
+});
+
+// GET /api/bookings/customers — admin: khách hàng gộp theo email (phân trang)
+bookingsRouter.get('/customers', authenticate, requireAdmin, async (req, res) => {
+    const { page, q } = req.query as Record<string, string | undefined>;
+    const pageNum = Math.max(1, Number(page) || 1);
+    const take = 20;
+
+    const where: Prisma.BookingWhereInput = q?.trim()
+        ? {
+              OR: [
+                  { customerName: { contains: q.trim(), mode: 'insensitive' } },
+                  { customerEmail: { contains: q.trim(), mode: 'insensitive' } },
+                  { customerPhone: { contains: q.trim() } },
+              ],
+          }
+        : {};
+
+    // Gom nhóm theo email — groupBy của Prisma không hỗ trợ take/skip trên group nên query raw
+    const rows = await prisma.$queryRaw<
+        { email: string; name: string; phone: string; booking_count: bigint; total_spent: bigint; last_booking: Date; ticket_count: bigint }[]
+    >`
+        SELECT
+            "customerEmail" AS email,
+            (ARRAY_AGG("customerName" ORDER BY "createdAt" DESC))[1] AS name,
+            (ARRAY_AGG("customerPhone" ORDER BY "createdAt" DESC))[1] AS phone,
+            COUNT(*) AS booking_count,
+            COALESCE(SUM(CASE WHEN status = 'Đã thanh toán' THEN total ELSE 0 END), 0) AS total_spent,
+            MAX("createdAt") AS last_booking,
+            (SELECT COUNT(*) FROM "BookingSeat" bs JOIN "Booking" b2 ON bs."bookingId" = b2.id
+             WHERE b2."customerEmail" = "Booking"."customerEmail" AND b2.status NOT IN ('Đã hủy', 'Đã hoàn tiền')) AS ticket_count
+        FROM "Booking"
+        ${where.OR ? Prisma.sql`WHERE "customerName" ILIKE ${'%' + (q ?? '').trim() + '%'} OR "customerEmail" ILIKE ${'%' + (q ?? '').trim() + '%'} OR "customerPhone" LIKE ${'%' + (q ?? '').trim() + '%'}` : Prisma.empty}
+        GROUP BY "customerEmail"
+        ORDER BY last_booking DESC
+        LIMIT ${take} OFFSET ${(pageNum - 1) * take}
+    `;
+
+    const countRows = await prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT COUNT(DISTINCT "customerEmail") AS n FROM "Booking"
+        ${where.OR ? Prisma.sql`WHERE "customerName" ILIKE ${'%' + (q ?? '').trim() + '%'} OR "customerEmail" ILIKE ${'%' + (q ?? '').trim() + '%'} OR "customerPhone" LIKE ${'%' + (q ?? '').trim() + '%'}` : Prisma.empty}
+    `;
+
+    const total = Number(countRows[0]?.n ?? 0);
+    res.json({
+        data: rows.map((r) => ({
+            email: r.email,
+            name: r.name,
+            phone: r.phone,
+            bookingCount: Number(r.booking_count),
+            ticketCount: Number(r.ticket_count),
+            totalSpent: Number(r.total_spent),
+            lastBooking: r.last_booking,
+        })),
+        total,
+        page: pageNum,
+        totalPages: Math.max(1, Math.ceil(total / take)),
+    });
 });
 
 /**

@@ -1,9 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { cn } from '@/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Banknote, Ticket, X } from 'lucide-react';
-import { useBookingStore, Booking, PaymentMethod } from '@/store/bookingStore';
+import { Banknote, ChevronLeft, ChevronRight, Ticket, X } from 'lucide-react';
+import { useBookingStore, Booking, PaymentMethod, mapBooking, ApiBooking } from '@/store/bookingStore';
+import { api } from '@/network/api';
 import { formatCurrency } from '@/utils/cinema';
+
+interface BookingsPage {
+    data: ApiBooking[];
+    total: number;
+    page: number;
+    totalPages: number;
+    stats: { revenue: number; paid: number; pending: number; refundPending: number };
+}
+
+const PAGE_SIZE = 20;
 
 const STATUS_COLOR: Record<Booking['status'], string> = {
     'Đã thanh toán': 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
@@ -39,7 +50,6 @@ const formatDateTime = (value: string) =>
     }).format(new Date(value));
 
 const BookingsSection: React.FC = () => {
-    const bookings = useBookingStore((s) => s.bookings);
     const setBookingStatus = useBookingStore((s) => s.setBookingStatus);
     const resolveRefund = useBookingStore((s) => s.resolveRefund);
 
@@ -48,31 +58,50 @@ const BookingsSection: React.FC = () => {
     const [detailTarget, setDetailTarget] = useState<Booking | null>(null);
     const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
 
-    const visibleBookings = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        return bookings.filter((booking) => {
-            if (statusFilter !== 'all' && booking.status !== statusFilter) return false;
-            if (
-                q &&
-                !booking.id.toLowerCase().includes(q) &&
-                !booking.customer.name.toLowerCase().includes(q) &&
-                !booking.customer.email.toLowerCase().includes(q) &&
-                !booking.showtime.movie.toLowerCase().includes(q)
-            )
-                return false;
-            return true;
-        });
-    }, [bookings, query, statusFilter]);
+    // Server-side pagination — hệ thống có hàng nghìn đơn, không load hết về client
+    const [page, setPage] = useState(1);
+    const [result, setResult] = useState<BookingsPage | null>(null);
+    const [loading, setLoading] = useState(true);
 
-    const totalRevenue = bookings.filter((b) => b.status === 'Đã thanh toán').reduce((sum, b) => sum + b.total, 0);
-    const paidCount = bookings.filter((b) => b.status === 'Đã thanh toán').length;
-    const pendingCount = bookings.filter((b) => b.status === 'Chờ thanh toán').length;
-    const refundCount = bookings.filter((b) => b.status === 'Chờ hoàn vé').length;
+    const fetchPage = useCallback(async (pageNum: number, status: string, q: string) => {
+        setLoading(true);
+        try {
+            const params = new URLSearchParams({ page: String(pageNum), limit: String(PAGE_SIZE) });
+            if (status !== 'all') params.set('status', status);
+            if (q.trim()) params.set('q', q.trim());
+            setResult(await api<BookingsPage>(`/bookings?${params}`));
+        } catch (err) {
+            console.error('Không tải được đơn đặt vé:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
-    const handleCancel = () => {
+    // Debounce search + refetch khi đổi filter/trang
+    useEffect(() => {
+        const t = setTimeout(() => void fetchPage(page, statusFilter, query), 300);
+        return () => clearTimeout(t);
+    }, [page, statusFilter, query, fetchPage]);
+
+    // Đổi filter/search → về trang 1
+    useEffect(() => {
+        setPage(1);
+    }, [statusFilter, query]);
+
+    const refetch = () => void fetchPage(page, statusFilter, query);
+    const visibleBookings = (result?.data ?? []).map(mapBooking);
+    const totalCount = result?.total ?? 0;
+    const totalPages = result?.totalPages ?? 1;
+    const totalRevenue = result?.stats.revenue ?? 0;
+    const paidCount = result?.stats.paid ?? 0;
+    const pendingCount = result?.stats.pending ?? 0;
+    const refundCount = result?.stats.refundPending ?? 0;
+
+    const handleCancel = async () => {
         if (!cancelTarget) return;
-        setBookingStatus(cancelTarget.id, 'Đã hủy');
+        await setBookingStatus(cancelTarget.id, 'Đã hủy');
         setCancelTarget(null);
+        refetch();
     };
 
     return (
@@ -82,7 +111,7 @@ const BookingsSection: React.FC = () => {
                 <div>
                     <h1 className="text-3xl font-bold text-white">Đơn đặt vé</h1>
                     <p className="mt-1 text-sm text-gray-500">
-                        {bookings.length} đơn · {paidCount} đã thanh toán · {pendingCount} chờ thanh toán
+                        {totalCount} đơn · {paidCount} đã thanh toán · {pendingCount} chờ thanh toán
                         {refundCount > 0 && <span className="text-violet-400"> · {refundCount} chờ hoàn vé</span>}
                     </p>
                 </div>
@@ -180,7 +209,10 @@ const BookingsSection: React.FC = () => {
                                         </button>
                                         {booking.status === 'Chờ thanh toán' && (
                                             <button
-                                                onClick={() => setBookingStatus(booking.id, 'Đã thanh toán')}
+                                                onClick={async () => {
+                                                    await setBookingStatus(booking.id, 'Đã thanh toán');
+                                                    refetch();
+                                                }}
                                                 className="text-emerald-400/80 hover:text-emerald-400 transition"
                                             >
                                                 Xác nhận
@@ -189,13 +221,19 @@ const BookingsSection: React.FC = () => {
                                         {booking.status === 'Chờ hoàn vé' && (
                                             <>
                                                 <button
-                                                    onClick={() => resolveRefund(booking.id, true)}
+                                                    onClick={async () => {
+                                                        await resolveRefund(booking.id, true);
+                                                        refetch();
+                                                    }}
                                                     className="text-sky-400/80 hover:text-sky-400 transition"
                                                 >
                                                     Duyệt hoàn
                                                 </button>
                                                 <button
-                                                    onClick={() => resolveRefund(booking.id, false)}
+                                                    onClick={async () => {
+                                                        await resolveRefund(booking.id, false);
+                                                        refetch();
+                                                    }}
                                                     className="text-orange-400/80 hover:text-orange-400 transition"
                                                 >
                                                     Từ chối
@@ -218,14 +256,39 @@ const BookingsSection: React.FC = () => {
                             {visibleBookings.length === 0 && (
                                 <tr>
                                     <td colSpan={9} className="px-6 py-12 text-center text-gray-500">
-                                        {bookings.length === 0
-                                            ? 'Chưa có đơn đặt vé nào. Đơn sẽ xuất hiện khi khách đặt vé trên trang người dùng.'
-                                            : 'Không có đơn nào khớp bộ lọc.'}
+                                        {loading
+                                            ? 'Đang tải...'
+                                            : !query && statusFilter === 'all'
+                                              ? 'Chưa có đơn đặt vé nào. Đơn sẽ xuất hiện khi khách đặt vé trên trang người dùng.'
+                                              : 'Không có đơn nào khớp bộ lọc.'}
                                     </td>
                                 </tr>
                             )}
                         </tbody>
                     </table>
+                </div>
+
+                {/* Pagination */}
+                <div className="flex items-center justify-between px-5 py-3 border-t border-white/10 text-sm">
+                    <p className="text-gray-500 tabular-nums">
+                        Trang {page}/{totalPages} · {totalCount.toLocaleString('vi-VN')} đơn
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            disabled={page <= 1}
+                            className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                        >
+                            <ChevronLeft className="size-4" /> Trước
+                        </button>
+                        <button
+                            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                            disabled={page >= totalPages}
+                            className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                        >
+                            Sau <ChevronRight className="size-4" />
+                        </button>
+                    </div>
                 </div>
             </div>
 

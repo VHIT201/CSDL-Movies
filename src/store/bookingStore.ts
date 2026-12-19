@@ -54,7 +54,7 @@ export interface Booking {
 }
 
 // Shape trả về từ API bookings
-interface ApiBooking {
+export interface ApiBooking {
     id: string;
     customerName: string;
     customerEmail: string;
@@ -79,7 +79,7 @@ interface ApiBooking {
     };
 }
 
-const mapBooking = (b: ApiBooking): Booking => ({
+export const mapBooking = (b: ApiBooking): Booking => ({
     id: b.id,
     showtime: {
         cinemaId: b.showtime.room.cinema.id,
@@ -162,9 +162,8 @@ export const useBookingStore = create<BookingStore>()(
                 const user = useAuthStore.getState().currentUser;
                 if (!user) return; // guest: giữ bookings local trong session
                 try {
-                    const data = await api<ApiBooking[]>(
-                        user.role === 'admin' ? '/bookings' : '/bookings/mine',
-                    );
+                    // Admin không preload toàn bộ đơn (hàng nghìn đơn) — trang admin fetch phân trang riêng
+                    const data = await api<ApiBooking[]>('/bookings/mine');
                     const serverBookings = data.map(mapBooking);
                     set((state) => {
                         // Merge: server thắng — giữ lại booking local chưa có trên server (guest đặt chưa login)

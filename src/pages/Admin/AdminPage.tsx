@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Images } from '../../assets/images';
 import { cn } from '@/utils';
@@ -12,7 +12,8 @@ import CheckInSection from './components/CheckInSection';
 import SettingsSection from './components/SettingsSection';
 import { Plus } from 'lucide-react';
 import { useCinemaStore } from '@/store/cinemaStore';
-import { useBookingStore, Booking } from '@/store/bookingStore';
+import { Booking, mapBooking, ApiBooking } from '@/store/bookingStore';
+import { api } from '@/network/api';
 import { useMovieStore } from '@/store/movieStore';
 import { useAuthStore } from '@/store/authStore';
 import { formatCurrency } from '@/utils/cinema';
@@ -167,22 +168,27 @@ const AdminPage: React.FC = () => {
     const [section, setSection] = useState<SectionKey>('dashboard');
 
     const cinemas = useCinemaStore((s) => s.cinemas);
-    const bookings = useBookingStore((s) => s.bookings);
     const movies = useMovieStore((s) => s.movies);
+
+    // Số liệu hôm nay + đơn gần nhất từ server — store không preload hàng nghìn đơn
+    const [dashStats, setDashStats] = useState<{ bookingsToday: number; revenueToday: number; ticketsToday: number } | null>(null);
+    const [recentBookings, setRecentBookings] = useState<Booking[]>([]);
+    useEffect(() => {
+        api<{ bookingsToday: number; revenueToday: number; ticketsToday: number; recent: ApiBooking[] }>(
+            '/bookings/dashboard-stats',
+        )
+            .then((res) => {
+                setDashStats({ bookingsToday: res.bookingsToday, revenueToday: res.revenueToday, ticketsToday: res.ticketsToday });
+                setRecentBookings(res.recent.map(mapBooking));
+            })
+            .catch((err) => console.error('Không tải được thống kê dashboard:', err));
+    }, []);
     const signOut = useAuthStore((s) => s.signOut);
 
     const stats = useMemo(() => {
-        const today = new Date().toDateString();
-        const todayBookings = bookings.filter(
-            (booking) => new Date(booking.createdAt).toDateString() === today && booking.status !== 'Đã hủy',
-        );
-        const ticketsToday = todayBookings.reduce((sum, booking) => sum + booking.seats.length, 0);
-        const revenueToday = bookings
-            .filter(
-                (booking) =>
-                    new Date(booking.createdAt).toDateString() === today && booking.status === 'Đã thanh toán',
-            )
-            .reduce((sum, booking) => sum + booking.total, 0);
+        const ticketsToday = dashStats?.ticketsToday ?? 0;
+        const todayCount = dashStats?.bookingsToday ?? 0;
+        const revenueToday = dashStats?.revenueToday ?? 0;
         const todayIsoLocal = (() => {
             const d = new Date();
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -212,14 +218,12 @@ const AdminPage: React.FC = () => {
         const comingSoon = movies.filter((movie) => movie.status === 'Sắp chiếu').length;
 
         return [
-            { label: 'Vé bán hôm nay', value: String(ticketsToday), delta: `${todayBookings.length} đơn trong ngày` },
+            { label: 'Vé bán hôm nay', value: String(ticketsToday), delta: `${todayCount} đơn trong ngày` },
             { label: 'Doanh thu hôm nay', value: formatCurrency(revenueToday), delta: 'Chỉ tính đơn đã thanh toán' },
             { label: 'Suất chiếu hôm nay', value: String(totalShowtimes), delta: `${sellingShowtimes} suất đang bán` },
             { label: 'Phim đang chiếu', value: String(nowShowing), delta: `${comingSoon} phim sắp chiếu` },
         ];
-    }, [bookings, cinemas, movies]);
-
-    const recentBookings = useMemo(() => bookings.slice(0, 5), [bookings]);
+    }, [dashStats, cinemas, movies]);
 
     return (
         <div className="flex min-h-screen w-full bg-black-main text-left">
